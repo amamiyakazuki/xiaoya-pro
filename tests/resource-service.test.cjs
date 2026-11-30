@@ -84,9 +84,9 @@ test('PDF generation surfaces structured, missing and creation errors and permit
   await assert.rejects(f.env.createPdf([], 0, 'b'), /create failed/);
   assert.equal(f.calls.filter(row => row[0] === 'offscreen').length, 2);
 });
-test('resources page query strings are accepted, bad senders rejected and busy open is blocked', async () => {
+test('only sidebar senders are accepted, including sidebar query strings', async () => {
   const f = fixture();
-  assert.equal((await f.service.handle({ type: 'resource-get' }, { id: 'pro', url: 'chrome-extension://pro/downloads.html?tabId=1' })).ok, true);
+  assert.equal((await f.service.handle({ type: 'resource-get' }, { id: 'pro', url: 'chrome-extension://pro/sidepanel.html?tabId=1' })).ok, true);
+  await assert.rejects(f.service.handle({ type: 'resource-get' }, { id: 'pro', url: 'chrome-extension://pro/downloads.html?tabId=1' }), /资源操作/);
   await assert.rejects(f.service.handle({ type: 'resource-get' }, { id: 'pro' }), /资源操作/);
-  const busy = fixture({ busy: true }); await assert.rejects(busy.service.handle({ type: 'resource-open' }, { id: 'pro', url: 'chrome-extension://pro/sidepanel.html' }), /停止/);
 });

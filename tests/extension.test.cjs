@@ -461,7 +461,7 @@ test('manifest references only files included in the extension', () => {
   for (const name of [manifest.background.service_worker, manifest.side_panel.default_path, ...manifest.content_scripts.flatMap(s => s.js)]) {
     assert.ok(fs.existsSync(path.join(root, 'extension', name)), name);
   }
-  assert.deepEqual(manifest.host_permissions, ['https://whut.ai-augmented.com/*', 'https://oss.ai-augmented.com/*']);
+  assert.deepEqual(manifest.host_permissions, ['https://whut.ai-augmented.com/*', 'https://oss.ai-augmented.com/*', 'https://vod.ai-augmented.com/*']);
 });
 
 test('the toolbar icon opens the side panel and no cookie permission is requested', () => {

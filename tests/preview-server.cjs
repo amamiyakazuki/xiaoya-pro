@@ -12,7 +12,6 @@ const server = http.createServer((request, response) => {
   if (!filename.startsWith(root + path.sep) || !fs.existsSync(filename)) { response.writeHead(404); return response.end(); }
   response.setHeader('Content-Type', mime[path.extname(filename)] || 'application/octet-stream');
   let body = fs.readFileSync(filename);
-  if (path.basename(filename) === 'downloads.html') body = body.toString().replace('<body>', '<body><script src="resources.js"></script><script src="resource-worker.js"></script><script src="test-chrome.js"></script>');
   if (path.basename(filename) === 'sidepanel.html') body = body.toString().replace('<script src="task-data.js"></script>', '<script src="task-data.js"></script><script src="resources.js"></script><script src="resource-worker.js"></script><script src="test-chrome.js"></script><script src="pro-panel-chrome.js"></script>').replace('</head>', '<style>body{height:calc(100vh - 70px)}.panel{max-width:400px;margin:auto;border-inline:1px solid #dce5f3}</style></head>');
   response.end(body);
 });

@@ -39,6 +39,7 @@
         await chrome.downloads.removeFile?.(download.id).catch(() => {});
       } else {
         item.status = 'complete'; item.error = ''; item.actualFilename = download.filename;
+        item.receivedBytes = actual; item.totalBytes = actual; item.bytesPerSecond = 0; item.remainingSeconds = 0;
       }
       if (item.preview) await env.releasePdf(item.pdfKey).catch(() => {});
     }
@@ -64,8 +65,16 @@
         if (!download) {
           item.status = 'failed'; item.error = '浏览器中找不到这项下载，请重试失败项。'; continue;
         }
-        item.receivedBytes = download.bytesReceived || 0;
+        const received = download.bytesReceived || 0;
+        const now = env.now();
+        if (item.sampleAt !== undefined && now > item.sampleAt) {
+          item.bytesPerSecond = Math.max(0, received - (item.receivedBytes || 0)) * 1000 / (now - item.sampleAt);
+        }
+        item.sampleAt = now;
+        item.receivedBytes = received;
         item.totalBytes = download.totalBytes > 0 ? download.totalBytes : item.expectedBytes || 0;
+        item.remainingSeconds = item.bytesPerSecond > 0 && item.totalBytes > 0
+          ? Math.ceil(Math.max(0, item.totalBytes - received) / item.bytesPerSecond) : null;
         if (download.state === 'complete') {
           await complete(item, download);
         } else if (download.state === 'interrupted') {
@@ -78,6 +87,14 @@
     }
     async function command(message) {
       if (message.type === 'resource-get') return { ok: true, state: await exclusive(read) };
+      if (message.type === 'resource-progress') {
+        const state = await exclusive(async () => {
+          const current = await read();
+          await reconcile(current); await write(current); return current;
+        });
+        if (state.phase === 'running' && !state.items.some(item => ['dispatching', 'downloading'].includes(item.status))) kick();
+        return { ok: true, state };
+      }
       if (message.type === 'resource-scan') {
         const token = await exclusive(async () => {
           await env.assertIdle();
@@ -136,10 +153,9 @@
             if (!Array.isArray(message.ids) || !message.ids.length || message.ids.some(id => !state.files.some(file => file.id === id))) throw new Error('请先选择当前课程的文件。');
             const selected = new Set(message.ids);
             for (const file of state.files) file.selected = selected.has(file.id);
-            state.items = state.files.filter(file => file.selected).map(file => {
-              const previous = state.items.find(item => item.id === file.id && item.status === 'complete');
-              return previous || { ...file, status: 'waiting', retries: 0, preview: false };
-            });
+            // Starting is an explicit new download, including previously saved files.
+            // Resume/retry below retain successful items from the existing batch.
+            state.items = R.sortResources(state.files.filter(file => file.selected)).map(file => ({ ...file, status: 'waiting', retries: 0, preview: false }));
           } else {
             await reconcile(state);
             if (!state.items.some(item => message.type === 'resource-retry' ? item.status === 'failed' : item.status !== 'complete')) throw new Error('没有需要继续或重试的文件。');
@@ -192,8 +208,11 @@
           } else {
             url = R.checkUrl(source.url).href;
             const probe = await env.probe(url, source.preview ? 'pdf' : item.kind);
-            expectedBytes = probe.expectedBytes || source.size || 0;
-            if (source.size > 0 && probe.expectedBytes > 0 && source.size !== probe.expectedBytes) throw new Error('来源文件大小与资源详情不符。');
+            // VOD metadata describes a different rendition from download_url.
+            // The verified response length is authoritative for the saved video.
+            expectedBytes = probe.expectedBytes || (item.kind === 'video' ? 0 : source.size) || 0;
+            if (item.kind === 'video') env.debug?.('video-size', { resourceId: item.id, metadataBytes: source.size || 0, probedBytes: probe.expectedBytes || 0 });
+            else if (source.size > 0 && probe.expectedBytes > 0 && source.size !== probe.expectedBytes) throw new Error('来源文件大小与资源详情不符。');
           }
           await exclusive(async () => {
             const state = await read();
@@ -202,6 +221,8 @@
             current.preview = source.preview === true;
             current.filename = R.filename(state.courseName, current, current.preview);
             current.expectedBytes = expectedBytes; current.pdfKey = pdfKey || null;
+            current.receivedBytes = 0; current.totalBytes = expectedBytes; current.sampleAt = env.now();
+            current.bytesPerSecond = 0; current.remainingSeconds = null;
             current.status = 'dispatching'; current.dispatchAt = env.now(); delete current.downloadId;
             await write(state);
             try {

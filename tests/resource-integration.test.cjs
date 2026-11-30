@@ -23,7 +23,7 @@ function fixture({ learning = false, answering = false, pending = false, active 
     storage: {},
     alarms: { create() {}, onAlarm: { addListener(fn) { alarm = fn; } } },
     tabs: { async get(id) { if (!tabs.has(id)) throw Error('missing tab'); return tabs.get(id); },
-      async query(q) { return [...tabs.values()].filter(tab => q.url?.includes('downloads.html') ? tab.url.includes('downloads.html') : tab.url.startsWith('https://whut.ai-augmented.com/')); },
+      async query() { return [...tabs.values()].filter(tab => tab.url.startsWith('https://whut.ai-augmented.com/')); },
       async create(value) { created.push(value); tabs.set(8, { id: 8, ...value }); return tabs.get(8); },
       async update(id, value) { updates.push({ id, ...value }); Object.assign(tabs.get(id), value); },
       onUpdated: { addListener() {} }, onRemoved: { addListener() {} } },
@@ -61,16 +61,15 @@ function fixture({ learning = false, answering = false, pending = false, active 
     async flush() { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); },
     tick: () => alarm({ name: 'xiaoya-download-retry' }), changed: () => changed() };
 }
-test('Pro manifest keeps side panel and packages the resource page with only the required file host', () => {
+test('Pro manifest keeps side panel and grants both observed download hosts', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'manifest.json')));
   assert.equal(manifest.name, '小雅助手 Pro');
   assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
   assert.ok(manifest.permissions.includes('downloads'));
   assert.ok(manifest.permissions.includes('offscreen'));
   assert.ok(manifest.host_permissions.includes('https://oss.ai-augmented.com/*'));
-  const html = fs.readFileSync(path.join(extension, 'downloads.html'), 'utf8');
-  assert.match(html, /小雅助手 Pro/);
-  assert.doesNotMatch(html, /小雅刷课助手/);
+  assert.ok(manifest.host_permissions.includes('https://vod.ai-augmented.com/*'));
+  for (const filename of ['downloads.html', 'downloads.js', 'downloads.css']) assert.equal(fs.existsSync(path.join(extension, filename)), false);
 });
 test('Pro side panel scans, selects and downloads through the real worker without opening a page', async () => {
   const f = fixture();
@@ -83,6 +82,7 @@ test('Pro side panel scans, selects and downloads through the real worker withou
     XiaoyaResources: require('../extension/resources.js'),
     chrome: { tabs: { query: async () => [{ id: 1 }] }, storage: { onChanged: { addListener() {} } },
       runtime: { async sendMessage(value) { sent.push(value); return f.send(value); } } } });
+  for (const name of ['task-data', 'panel-model', 'panel-items']) vm.runInContext(fs.readFileSync(path.join(extension, name + '.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(extension, 'panel-resources.js'), 'utf8'), context, { filename: path.join(extension, 'panel-resources.js') });
   button.click(); await f.flush();
   assert.deepEqual(sent.map(message => message.type), ['resource-get', 'resource-scan']);
@@ -102,13 +102,6 @@ test('Pro side panel scans, selects and downloads through the real worker withou
   assert.match(window.document.getElementById('resourceSummary').textContent, /已下载 1 \/ 1 个/);
   assert.equal(button.disabled, false);
   assert.equal(f.created.length, 0);
-});
-test('Pro opens one resource manager tab and reuses it on repeated clicks', async () => {
-  const f = fixture();
-  assert.equal((await f.send({ type: 'resource-open' })).ok, true);
-  assert.match(f.created[0].url, /downloads.html\?tabId=1$/);
-  assert.equal((await f.send({ type: 'resource-open' })).ok, true);
-  assert.equal(f.created.length, 1); assert.equal(f.updates[0].id, 8);
 });
 test('resource commands reject course content scripts and other extension pages', async () => {
   const f = fixture();

@@ -43,6 +43,40 @@ function fixture(options = {}) {
     async state() { return manager.command({ type: 'resource-get' }); }
   };
 }
+test('videos use probed bytes instead of metadata and still verify completed file size', async () => {
+  const f = fixture(); await f.scan();
+  Object.assign(f.local.xiaoyaDownloads.files[0], { kind: 'video', type: 9, name: 'class.mp4' });
+  f.env.platform = async () => ({ ok: true, url: 'https://vod.ai-augmented.com/original/workflow/class.mp4', size: 999 });
+  await f.start(['100000000000000001']); await f.manager.tick();
+  assert.equal(f.requests.length, 1);
+  assert.equal((await f.state()).state.items[0].expectedBytes, 100);
+  Object.assign([...f.downloads.values()][0], { state: 'complete', fileSize: 90, bytesReceived: 90, mime: 'video/mp4' });
+  await f.manager.tick();
+  assert.equal((await f.state()).state.items[0].status, 'failed');
+});
+
+test('progress refresh samples browser bytes, speed and remaining time without download events', async () => {
+  const f = fixture(); await f.scan(); await f.start(['100000000000000001']); await f.manager.tick();
+  const download = [...f.downloads.values()][0];
+  await f.manager.command({ type: 'resource-progress' });
+  Object.assign(download, { bytesReceived: 25 }); f.advance(1000);
+  const item = (await f.manager.command({ type: 'resource-progress' })).state.items[0];
+  assert.equal(item.receivedBytes, 25);
+  assert.equal(item.bytesPerSecond, 25);
+  assert.equal(item.remainingSeconds, 3);
+  assert.equal(f.requests.length, 1);
+});
+
+test('progress polling wakes the queue only after the active browser download ends', async () => {
+  const f = fixture(); await f.scan(); await f.start(['100000000000000001']); await f.manager.tick();
+  let wakes = 0; f.env.wake = () => wakes++;
+  await f.manager.command({ type: 'resource-progress' });
+  assert.equal(wakes, 0, 'polling must not immediately reconcile a second time and erase the speed sample');
+  Object.assign([...f.downloads.values()][0], { state: 'complete', bytesReceived: 100 });
+  await f.manager.command({ type: 'resource-progress' });
+  assert.equal(wakes, 1);
+});
+
 test('scan starts unselected; only chosen resources download serially and completion is confirmed', async () => {
   const f = fixture(); await f.scan();
   assert.ok((await f.state()).state.files.every(file => !file.selected));
@@ -55,6 +89,24 @@ test('scan starts unselected; only chosen resources download serially and comple
   assert.equal((await f.state()).state.items[0].status, 'complete');
   assert.equal((await f.state()).state.phase, 'done');
 });
+test('explicitly starting a completed selection downloads a fresh copy with fresh progress', async () => {
+  const f = fixture(); await f.scan(); await f.start(['100000000000000001']); await f.manager.tick();
+  const original = [...f.downloads.values()][0];
+  Object.assign(original, { state: 'complete', bytesReceived: 100 });
+  await f.manager.tick();
+  assert.equal((await f.state()).state.items[0].status, 'complete');
+  const fresh = (await f.start(['100000000000000001'])).state.items[0];
+  assert.equal(fresh.status, 'waiting');
+  assert.equal(fresh.downloadId, undefined);
+  assert.equal(fresh.receivedBytes, undefined);
+  await f.manager.tick();
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests[1].conflictAction, 'uniquify');
+  assert.equal((await f.state()).state.items[0].receivedBytes, 0);
+  assert.equal(original.state, 'complete');
+  assert.equal(f.cancelled.length, 0);
+});
+
 test('duplicate start is rejected and stopping ignores late source responses', async () => {
   const f = fixture({ pending: true }); await f.scan(); await f.start();
   const pending = f.manager.tick(); await new Promise(resolve => setImmediate(resolve));

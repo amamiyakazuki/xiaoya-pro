@@ -14,7 +14,7 @@ function fixture({ fail, detail, original, images } = {}) {
         if (url.includes('queryCourseResources')) return { success: true, data: [] };
         if (url.includes('/group/queryGroup/')) return { success: true, data: { name: '编译原理' } };
         if (url.includes('file/image')) return { success: true, data: images };
-        if (url.includes('/vod/video/')) return { success: true, data: { download_url: 'https://oss.ai-augmented.com/class.mp4', size: 10 } };
+        if (url.includes('/vod/video/')) return { success: true, data: { download_url: 'https://vod.ai-augmented.com/original/workflow/class.mp4', size: 10 } };
         return { success: true, data: detail || { id: '7064398570627044743', group_id: '7056040204699702446', quote_id: '7064398574217369474', name: '讲义.ppt' } };
       },
       async download(id, name) { calls.push({ id, name }); return original || { success: true, data: { download_url: 'https://oss.ai-augmented.com/lecture.ppt', size: 2666496 } }; }
@@ -33,7 +33,9 @@ test('platform scan uses complete course API and resolve uses normal platform do
 });
 test('video uses platform video metadata, not Office file decoding', async () => {
   const f = fixture();
-  assert.equal((await f.run('resolve', 9)).url, 'https://oss.ai-augmented.com/class.mp4');
+  const source = await f.run('resolve', 9);
+  assert.equal(source.url, 'https://vod.ai-augmented.com/original/workflow/class.mp4');
+  assert.equal(require('../extension/resources.js').checkUrl(source.url).hostname, 'vod.ai-augmented.com');
   assert.ok(f.calls.some(call => call.url?.includes('/vod/video/')));
 });
 test('preview uses verified image contract and rejects missing pages', async () => {
