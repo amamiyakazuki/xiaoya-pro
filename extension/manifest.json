@@ -1,17 +1,21 @@
 {
   "manifest_version": 3,
   "name": "小雅助手 Pro",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "minimum_chrome_version": "120",
-  "description": "小雅任务面板、视频与课件队列、个人 AI 答案和批量作答。",
+  "description": "小雅任务面板、课程资源选择下载、视频课件队列、个人 AI 答案和批量作答。",
   "permissions": [
     "storage",
     "alarms",
     "scripting",
-    "sidePanel"
+    "sidePanel",
+    "downloads",
+    "offscreen"
   ],
   "host_permissions": [
-    "https://whut.ai-augmented.com/*"
+    "https://whut.ai-augmented.com/*",
+    "https://oss.ai-augmented.com/*",
+    "https://vod.ai-augmented.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

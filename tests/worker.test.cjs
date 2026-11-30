@@ -59,7 +59,7 @@ function worker({ connected = false, injectionFails = false, runReply = { ok: tr
     async load(options) { assert.equal(options.force, true); return snapshot; },
     async currentAccount() { return account; }
   }) };
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/worker.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/worker.js'), 'utf8'), context, { filename: path.join(__dirname, '../extension/worker.js') });
   return { data, injected, requests, created, updates, recipients, removed,
     tick: () => alarm({ name: 'xiaoya-tick' }),
     setAccount(value) { account = value; },
@@ -78,12 +78,13 @@ function workerForPanel({ sidePanel } = {}) {
     tabs: { onUpdated: { addListener(fn) { updated = fn; } }, onRemoved: { addListener() {} } }
   } });
   context.importScripts = (...names) => {
+    if (names[0] === 'resources.js') return;
     if (names[0] === 'answer-batch.js') return;
     if (names[0] === 'ai-question.js') { assert.deepEqual(names, ['ai-question.js', 'ai-client.js', 'ai-service.js']); return; }
     assert.equal(names[0], 'task-data.js');
     context.XiaoyaTaskData = { createTaskStore: () => ({ rememberCourses: async list => { remembered.push(...list); } }) };
   };
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/worker.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/worker.js'), 'utf8'), context, { filename: path.join(__dirname, '../extension/worker.js') });
   return { remembered, navigate: url => updated(1, { url }) };
 }
 test('the toolbar icon is set to open the side panel', () => {

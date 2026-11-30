@@ -152,7 +152,7 @@ function uiFixture() {
       return { ok: true };
     } } }
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/answer-float.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/answer-float.js'), 'utf8'), context, { filename: path.join(__dirname, '../extension/answer-float.js') });
   const find = (tag, text) => elements.filter(e => e.tag === tag && (!text || e.textContent === text)).at(-1);
   const resolve = () => pending.shift()({ ok: true, revision, result: { answer: 'A. 2', explanation: '<img onerror=bad>' } });
   return { node, location, sent, pending, find, resolve, tick: () => tick(), setConfig: value => { configured = value; revision += 'x'; changed({ type: 'ai:changed' }); } };

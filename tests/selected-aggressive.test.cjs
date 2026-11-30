@@ -71,7 +71,7 @@ function fixture({ aggressive = true, done = false, buttonVisible = true, button
       return { ok: true };
     } } }
   });
-  vm.runInContext(fs.readFileSync(path.join(root, 'extension/task-timing.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'extension/task-timing.js'), 'utf8'), context, { filename: path.join(root, 'extension/task-timing.js') });
   vm.runInContext(fs.readFileSync(path.join(root, 'extension/content.js'), 'utf8'), context,
     { filename: path.join(root, 'extension/content.js') });
 

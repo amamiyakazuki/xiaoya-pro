@@ -7,7 +7,6 @@ const HOME = `${model.ORIGIN}/app/jx-web/mycourse`;
 const PREFS_KEY = 'xiaoyaPanelPrefs';
 const LATE_NOTICE_UNTIL_KEY = 'xiaoyaLateNoticeUntil';
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-const RUN_KEY = 'xiaoyaRun';
 
 const $ = id => document.getElementById(id);
 const esc = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -232,10 +231,7 @@ async function update(force) {
 async function openTask(task) {
   state.opened = task.id;
   renderList(false);
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const run = (await chrome.storage.session.get(RUN_KEY))[RUN_KEY];
-  if (!globalThis.XiaoyaPanelAnswer?.busy() && !globalThis.XiaoyaPanelVideo?.busy() && model.openTarget(tab, run) === 'same') await chrome.tabs.update(tab.id, { url: task.url });
-  else await chrome.tabs.create({ url: task.url });
+  await globalThis.XiaoyaPanelItems.open(task.url);
 }
 
 function setSearch(on) {

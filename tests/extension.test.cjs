@@ -69,7 +69,7 @@ function fixture({ done = false, ended = true, file = true, courseware = false, 
           options: { rate: 2, background: true, autoNext }, completed: [], logs: [] } };
         return { ok: true, accepted: true };
       } } } });
-  vm.runInContext(fs.readFileSync(path.join(root, 'extension/task-timing.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'extension/task-timing.js'), 'utf8'), context, { filename: path.join(root, 'extension/task-timing.js') });
   vm.runInContext(fs.readFileSync(path.join(root, 'extension/content.js'), 'utf8'), context,
     { filename: path.join(root, 'extension/content.js') });
   const settle = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
@@ -405,7 +405,7 @@ test('unknown courseware timing pauses instead of using a default duration', asy
 });
 test('task timing parser supports mixed units and ignores unrelated times', () => {
   const context = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(root, 'extension/task-timing.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'extension/task-timing.js'), 'utf8'), context, { filename: path.join(root, 'extension/task-timing.js') });
   assert.equal(context.xiaoyaTaskTiming('已学习 1 分 10 秒，至少观看 2 分钟').remainingSeconds, 50);
   assert.equal(context.xiaoyaTaskTiming('已学习 0 秒，至少观看 1 小时 2 分 3 秒').requiredSeconds, 3723);
   assert.equal(context.xiaoyaTaskTiming('至少观看 1.5 分钟').remainingSeconds, 90);
@@ -441,7 +441,7 @@ test('background shim is reversible and does not change ordinary element blur', 
   Object.defineProperty(Document.prototype, 'visibilityState', { get() { return 'hidden'; } });
   const document = new Document();
   const window = { addEventListener(type, fn) { listeners.set(type, fn); } };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'extension/background-mode.js'), 'utf8'), { Document, document, window });
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'extension/background-mode.js'), 'utf8'), { Document, document, window }, { filename: path.join(root, 'extension/background-mode.js') });
   assert.equal(document.hidden, true);
   assert.equal(document.hasFocus(), false);
   listeners.get('xiaoya-helper-background')({ detail: true });
@@ -461,7 +461,7 @@ test('manifest references only files included in the extension', () => {
   for (const name of [manifest.background.service_worker, manifest.side_panel.default_path, ...manifest.content_scripts.flatMap(s => s.js)]) {
     assert.ok(fs.existsSync(path.join(root, 'extension', name)), name);
   }
-  assert.deepEqual(manifest.host_permissions, ['https://whut.ai-augmented.com/*']);
+  assert.deepEqual(manifest.host_permissions, ['https://whut.ai-augmented.com/*', 'https://oss.ai-augmented.com/*', 'https://vod.ai-augmented.com/*']);
 });
 
 test('the toolbar icon opens the side panel and no cookie permission is requested', () => {
@@ -545,7 +545,7 @@ test('video selection starts directly from the dock entry and aggressive mode re
     buildSeg: (element, html) => { element.innerHTML = html; }, moveThumb() {},
     renderList() { context.XiaoyaPanelVideo?.render(); }
   });
-  vm.runInContext(fs.readFileSync(path.join(root, 'extension/panel-queue.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'extension/panel-queue.js'), 'utf8'), context, { filename: path.join(root, 'extension/panel-queue.js') });
   const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   const starts = [...document.querySelectorAll('[data-queue-start]')];

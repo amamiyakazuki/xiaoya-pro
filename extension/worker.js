@@ -3,6 +3,7 @@ if (typeof importScripts === 'function') importScripts('task-data.js');
 if (typeof importScripts === 'function') importScripts('ai-question.js', 'ai-client.js', 'ai-service.js');
 const aiService = globalThis.XiaoyaAIService?.createService();
 if (typeof importScripts === 'function') importScripts('answer-batch.js', 'answer-driver.js');
+if (typeof importScripts === 'function') importScripts('resources.js', 'resource-platform.js', 'resource-worker.js', 'resource-service.js');
 let answerEngine, answerDriver, answerStartEpoch = 0, pendingAnswerStarts = 0;
 const answerStore = globalThis.XiaoyaTaskData?.createTaskStore();
 function answers() {
@@ -53,6 +54,7 @@ async function handleAnswer(message, sender, ticket) {
     return { ok: true };
   }
   if (message.type === 'auto:start') {
+    await assertResourcesIdle();
     if (!Array.isArray(message.ids) || !message.ids.length || message.ids.length > 200 || new Set(message.ids).size !== message.ids.length) throw Error('请选择 1–200 份任务。');
     const snapshot = await answerStore.load({ force: true });
     if (ticket !== answerStartEpoch) throw Error('启动已取消。');
@@ -112,12 +114,25 @@ async function finishSubmit(message, sender) {
 chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 const KEY = 'xiaoyaRun';
 chrome.alarms.create('xiaoya-tick', { periodInMinutes: 0.5 });
-// Serialize startup within each queue while allowing the two queues to work independently.
+// Resource operations share the video chain; the existing answer queue stays independent.
 let videoCommands = Promise.resolve(), answerStartCommands = Promise.resolve();
 const HOME = 'https://whut.ai-augmented.com/app/jx-web/mycourse';
 const PAPER_PREFIX = 'https://whut.ai-augmented.com/app/jx-web/course_paper/';
 const PENDING = 'xiaoyaPendingScan';
 const SELECTED_PAGE_TIMEOUT = 45000;
+const resourceService = chrome.downloads && globalThis.XiaoyaResourceService?.createService({ chrome,
+  async assertIdle() {
+    const stored = await chrome.storage.session.get([KEY, PENDING]);
+    if (stored[KEY]?.enabled || stored[PENDING]) throw Error('学习队列正在运行或等待登录，请先在侧栏停止。');
+    if (globalThis.XiaoyaAnswerBatch) {
+      await answers().get();
+      if (pendingAnswerStarts || answerEngine.busy()) throw Error('自动作答正在运行或准备中，请先在侧栏停止。');
+    }
+  }
+});
+async function assertResourcesIdle() {
+  if (await resourceService?.isActive()) throw Error('资源任务正在运行，请先停止资源下载。');
+}
 function isAnswerTab(tab) {
   if (!answerEngine?.busy()) return false;
   if (answerDriver.usesTab(tab.id)) return true;
@@ -302,6 +317,11 @@ async function advanceSelected(run, message, sender) {
 }
 
 async function handle(message, sender) {
+    if (message.type.startsWith('resource-')) {
+      if (!resourceService) throw Error('资源模块尚未加载，请重新加载扩展。');
+      return resourceService.handle(message, sender);
+    }
+    if (['scan', 'start', 'start-selected', 'scan-resume', 'finish-submit'].includes(message.type)) await assertResourcesIdle();
     const stored = (await chrome.storage.session.get(KEY))[KEY];
     if (message.type === 'login-ready') return await resumeScan(sender.tab?.id);
     if (message.type === 'scan') {
@@ -398,6 +418,12 @@ async function handle(message, sender) {
     }
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === 'resource-pdf-progress' && sender.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL('resource-offscreen.html')) { reply({ ok: true }); return; }
+  const resource = /^resource-(?:get|progress|scan|select|start|stop|resume|retry)$/.test(message?.type);
+  if (resource && ['resource-stop', 'resource-get', 'resource-progress'].includes(message.type)) {
+    handle(message, sender).then(reply, error => reply({ error: error.message }));
+    return true;
+  }
   if (typeof message?.type === 'string' && message.type.startsWith('auto:')) {
     const ticket = answerStartEpoch;
     const action = () => handleAnswer(message, sender, ticket);
@@ -417,7 +443,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     else reply({ ok: false, error: 'AI 模块尚未加载，请重新加载扩展。' });
     return true;
   }
-  if (!['get', 'start', 'start-selected', 'finish-submit', 'selected-advance', 'scan', 'login-ready', 'save', 'stop'].includes(message?.type)) return;
+  if (!resource && !['get', 'start', 'start-selected', 'finish-submit', 'selected-advance', 'scan', 'login-ready', 'save', 'stop'].includes(message?.type)) return;
   videoCommands = videoCommands.then(() => handle(message, sender)).then(reply, async error => {
     const failure = { text: error.message, tabId: message.tabId ?? sender.tab?.id, at: Date.now() };
     await chrome.storage.session.set({ xiaoyaError: failure }).catch(() => {});
@@ -447,6 +473,7 @@ async function tickVideo() {
   }
 }
 chrome.alarms.onAlarm.addListener(async alarm => {
+  if (alarm.name === 'xiaoya-download-retry' || alarm.name === 'xiaoya-tick') await resourceService?.tick();
   if (alarm.name !== 'xiaoya-tick') return;
   const recovery = globalThis.XiaoyaAnswerBatch ? answers().get().catch(() => {}) : null;
   videoCommands = videoCommands.then(tickVideo).catch(() => {});
