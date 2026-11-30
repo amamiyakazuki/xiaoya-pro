@@ -61,7 +61,7 @@ function fixture(options = {}) {
     downloads: { async download(data) { calls.push(data); return 7; }, async search() { return [{ id: 7, state: options.downloadState || 'complete' }]; }, async cancel() {} }
   };
   const manager = { recover: async () => {}, isActive: async () => false, get: async () => state };
-  for (const name of ['scan', 'start', 'resume', 'stop', 'generate', 'clear']) manager[name] = async (...args) => { calls.push({ command: name, args }); return state; };
+  for (const name of ['scan', 'start', 'download', 'resume', 'stop', 'generate', 'clear']) manager[name] = async (...args) => { calls.push({ command: name, args }); return state; };
   const store = { currentAccount: async () => 'account', loadCourse: async () => ({ status: 'ok', failures: [], tasks: [task] }) };
   const context = vm.createContext({ chrome, URL, Intl, Date, crypto: require('node:crypto').webcrypto, AbortController, setTimeout: fn => setTimeout(fn, 0), clearTimeout,
     XiaoyaHomeworkDB: { createDB: () => ({ get: async key => { if (options.dbError) throw Error('存储读取失败'); return data.get(key); }, put: async (key, value) => data.set(key, structuredClone(value)) }) }, XiaoyaHomeworkWorker: { createManager(value) { env = value; return manager; } },
@@ -74,7 +74,7 @@ test('service validates panel senders and exposes current-course scans and batch
   const f = fixture();
   await assert.rejects(f.service.handle({ type: 'homework-export:get' }, { ...f.panel, tab: { id: 1 } }), /侧栏/);
   f.tabs.set(90, { id: 90, url: task.url });
-  for (const action of ['get', 'scan', 'start', 'resume', 'retry', 'stop', 'generate', 'clear']) assert.equal((await f.service.handle({ type: 'homework-export:' + action, tabId: 90 }, f.panel)).ok, true);
+  for (const action of ['get', 'scan', 'start', 'download', 'resume', 'retry', 'stop', 'generate', 'clear']) assert.equal((await f.service.handle({ type: 'homework-export:' + action, tabId: 90 }, f.panel)).ok, true);
   await assert.rejects(f.service.handle({ type: 'homework-export:courses' }, f.panel), /未知/);
   await assert.rejects(f.service.handle({ type: 'homework-export:evil' }, f.panel), /未知/);
 });

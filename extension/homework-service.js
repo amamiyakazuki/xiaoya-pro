@@ -209,6 +209,7 @@
           state = await manager.scan(route[1]);
         }
         else if (action === 'start') state = await manager.start(message.ids, message.options);
+        else if (action === 'download') state = await manager.download(message.ids, message.options);
         else if (action === 'resume' || action === 'retry') state = await manager.resume(action === 'retry');
         else if (action === 'stop') state = await manager.stop();
         else if (action === 'generate') state = await manager.generate(message.options, message.allowPartial);

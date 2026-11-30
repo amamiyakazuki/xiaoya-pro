@@ -6,9 +6,87 @@ function fixture(overrides = {}) {
   const stored = new Map();
   const db = { get: async key => stored.get(key), put: async (key, data) => stored.set(key, structuredClone(data)), delete: async key => stored.delete(key), clear: async () => stored.clear() };
   const tasks = ['1', '2'].map(id => ({ id: '11:' + id, taskId: id, nodeId: '2' + id, courseId: '11', courseName: '课程', name: '作业' + id, typeCode: 2 }));
-  const manager = H.createManager({ storage: { get: async () => value, set: async state => { writes++; value = structuredClone(state); } }, db, now: () => 1000, uuid: () => 'batch', account: async () => account, idle: async () => {}, scan: async () => ({ tasks, courseName: '课程' }), read: async task => { reading++; return { task, questions: [], questionCount: 1 }; }, generate: async () => [{ downloadId: 4 }], ...overrides });
+  const manager = H.createManager({ storage: { get: async () => value, set: async state => { writes++; value = structuredClone(state); overrides.onSave?.(value); } }, db, now: () => 1000, uuid: () => 'batch', account: async () => account, idle: async () => {}, scan: async () => ({ tasks, courseName: '课程' }), read: async task => { reading++; return { task, questions: [], questionCount: 1 }; }, generate: async () => [{ downloadId: 4 }], ...overrides });
   return { manager, db, tasks, stored, setAccount: v => { account = v; }, value: () => value, reads: () => reading, writes: () => writes };
 }
+test('one download action reads only selected papers and saves files without panel polling', async () => {
+  const rendered = [];
+  const f = fixture({ generate: async token => { rendered.push(token); return [{ downloadId: 7 }]; } });
+  await f.manager.scan('11'); await f.manager.download(['11:2'], { format: 'both', mine: true });
+  await f.manager.drain();
+  const state = await f.manager.get();
+  assert.equal(state.phase, 'done'); assert.equal(f.reads(), 1);
+  assert.deepEqual(state.items.map(item => item.id), ['11:2']);
+  assert.deepEqual(state.downloads, [{ downloadId: 7 }]);
+  assert.equal(rendered[0].options.format, 'both'); assert.equal(rendered[0].options.mine, true);
+  await f.manager.download(['11:2'], { format: 'docx', mine: true }); await f.manager.drain();
+  assert.equal(f.reads(), 1, 'completed snapshots are reused when selection and content switches match');
+  assert.equal(rendered.length, 2); assert.equal(rendered[1].options.format, 'docx');
+  await f.manager.download(['11:1'], {}); await f.manager.drain();
+  assert.equal(f.reads(), 2, 'a different selection is read before downloading');
+});
+
+test('one-click failures wait for explicit partial export, while retries finish the original download', async () => {
+  let broken = true, generated = 0;
+  const f = fixture({ read: async task => { if (broken && task.id === '11:2') throw Error('图片加载失败'); return { task, questions: [], questionCount: 1 }; }, generate: async () => { generated++; return []; } });
+  await f.manager.scan('11'); await f.manager.download(['11:1', '11:2'], {}); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'ready'); assert.equal(generated, 0);
+  broken = false; await f.manager.resume(true); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'done'); assert.equal(generated, 1);
+});
+
+test('automatic generation errors retain snapshots for retry and new content options trigger fresh reading', async () => {
+  let broken = true;
+  const f = fixture({ generate: async () => { if (broken) throw Error('文件保存失败'); return [{ downloadId: 8 }]; } });
+  await f.manager.scan('11'); await f.manager.download(['11:1'], { answer: false, analysis: false, mine: false }); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'ready'); assert.match((await f.manager.get()).reason, /文件保存失败/);
+  broken = false; await f.manager.download(['11:1'], { format: 'docx' }); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'done'); assert.equal(f.reads(), 1);
+  await f.manager.download(['11:1'], { mine: true }); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'done'); assert.equal(f.reads(), 2);
+  await assert.rejects(f.manager.download([], {}), /选择/);
+});
+
+test('automatic rendering can be stopped without saving late download results', async () => {
+  let release;
+  const f = fixture({ generate: async () => { await new Promise(resolve => { release = resolve; }); return [{ downloadId: 9 }]; } });
+  await f.manager.scan('11'); await f.manager.download(['11:1'], {});
+  for (let i = 0; i < 30 && !release; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await f.manager.get()).phase, 'generating');
+  await f.manager.stop(); release(); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'paused'); assert.deepEqual((await f.manager.get()).downloads, []);
+});
+
+test('stop queued between reading and rendering prevents an automatic download', async () => {
+  let stopped, generated = 0;
+  const f = fixture({ onSave: state => { if (state.phase === 'ready') stopped ??= f.manager.stop(); }, generate: async () => { generated++; return []; } });
+  await f.manager.scan('11'); await f.manager.download(['11:1'], {}); await f.manager.drain(); await stopped;
+  assert.equal((await f.manager.get()).phase, 'paused'); assert.equal(generated, 0);
+});
+
+test('recovery requires an explicit resume before continuing an automatic download', async () => {
+  let generated = 0;
+  const f = fixture({ generate: async () => { generated++; return []; } });
+  await f.manager.scan('11'); await f.manager.download(['11:1'], {}); await f.manager.drain();
+  f.value().phase = 'generating'; await f.manager.recover();
+  assert.equal((await f.manager.get()).phase, 'paused'); assert.equal(generated, 1);
+  await f.manager.resume(); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'done'); assert.equal(generated, 2);
+});
+
+test('stopping one-click reading prevents a late automatic download and resume continues it', async () => {
+  let release, generated = 0;
+  const f = fixture({ read: async task => { await new Promise(resolve => { release = resolve; }); return { task, questions: [], questionCount: 1 }; }, generate: async () => { generated++; return []; } });
+  await f.manager.scan('11'); await f.manager.download(['11:1'], {});
+  for (let i = 0; i < 20 && !release; i++) await new Promise(resolve => setImmediate(resolve));
+  await f.manager.stop(); release(); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'paused'); assert.equal(generated, 0);
+  release = null; await f.manager.resume();
+  for (let i = 0; i < 20 && !release; i++) await new Promise(resolve => setImmediate(resolve));
+  release(); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'done'); assert.equal(generated, 1);
+});
+
 test('export selection contains only current-course homework and preserves source order', async () => {
   const f = fixture(); await f.manager.scan('11');
   await assert.rejects(f.manager.start(['evil'], {}), /选择|清单/);

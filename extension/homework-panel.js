@@ -47,7 +47,7 @@
     $('All').checked = Boolean(state.tasks?.length && selected.size === state.tasks.length); $('All').indeterminate = selected.size > 0 && selected.size < (state.tasks || []).length; $('All').disabled = active() || !state.tasks?.length;
     $('Scan').disabled = active() || busy;
     $('Scan').textContent = state.phase === 'scanning' ? '正在扫描…' : '扫描当前课程';
-    $('Read').disabled = active() || busy || !selected.size; $('Read').hidden = active();
+    $('Download').disabled = active() || busy || !selected.size; $('Download').hidden = active();
     $('Options').disabled = active() || busy;
     const included = [['answer', '答案'], ['analysis', '解析'], ['mine', '我的作答']].filter(([key]) => settings()[key]).map(([, label]) => label);
     $('SettingsSummary').textContent = `${{ pdf: 'PDF', docx: 'Word', both: 'PDF + Word' }[$('Format').value]} · ${included.length ? '含' + included.join('、') : '仅题目与选项'}`;
@@ -57,7 +57,6 @@
     const incomplete = (state.items || []).filter(item => item.status !== 'complete');
     $('Retry').hidden = active() || !state.items?.some(item => item.status === 'failed'); $('Retry').disabled = busy;
     $('Resume').hidden = active() || state.phase !== 'paused' || !incomplete.length; $('Resume').disabled = busy;
-    $('Generate').hidden = active() || !complete.length || incomplete.length > 0; $('Generate').disabled = busy;
     $('Partial').hidden = active() || !complete.length || !incomplete.length; $('Partial').disabled = busy;
     $('Status').textContent = state.phase === 'listed' ? '' : `${state.reason || '在小雅打开一门课程，点击“扫描当前课程”。'}${state.items?.length ? `\n已完整读取 ${complete.length} 份，共 ${complete.reduce((n, item) => n + (item.questionCount || 0), 0)} 题；失败或未完成 ${incomplete.length} 份。` : ''}`;
     $('Status').hidden = !$('Status').textContent;
@@ -99,12 +98,11 @@
     clearInterval(timer); if (opened) timer = setInterval(poll, 2000);
   });
   $('Scan').addEventListener('click', () => { void command('scan'); });
-  $('Read').addEventListener('click', () => { restoredOptionsBatch = state.batchId; void command('start', { ids: [...selected], options: settings() }); });
+  $('Download').addEventListener('click', () => { restoredOptionsBatch = state.batchId; void command('download', { ids: [...selected], options: settings() }); });
   $('Stop').addEventListener('click', () => { void command('stop'); });
   $('Resume').addEventListener('click', () => { void command('resume'); });
   $('Retry').addEventListener('click', () => { void command('retry'); });
   $('Clear').addEventListener('click', () => { selected.clear(); void command('clear'); });
-  $('Generate').addEventListener('click', () => { void command('generate', { options: settings(), allowPartial: false }); });
   $('Partial').addEventListener('click', () => { void command('generate', { options: settings(), allowPartial: true }); });
   $('All').addEventListener('change', () => { for (const task of state.tasks) { if ($('All').checked) selected.add(task.id); else selected.delete(task.id); } render(); });
   for (const key of ['Answer', 'Analysis', 'Mine', 'Format', 'Layout']) $(key).addEventListener('change', render);

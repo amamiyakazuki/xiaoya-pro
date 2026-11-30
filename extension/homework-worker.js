@@ -17,11 +17,15 @@
           const state = await owned();
           if (state.phase !== 'reading') return null;
           const item = state.items.find(item => item.status === 'waiting');
-          if (!item) { state.phase = 'ready'; state.reason = '读取结束，请核对结果后下载。'; await save(state); return null; }
+          if (!item) {
+            state.phase = 'ready'; state.reason = state.items.some(item => item.status !== 'complete') ? '部分作业读取失败，请重试或仅导出成功作业。' : '读取完成。'; await save(state);
+            return { finished: true, automatic: state.autoDownload && state.items.length > 0 && state.items.every(item => item.status === 'complete'), batchId: state.batchId, generation: state.generation };
+          }
           item.status = 'reading'; state.reason = `正在读取：${item.name}`; await save(state);
           return { batchId: state.batchId, generation: state.generation, item, task: state.tasks.find(task => task.id === item.id), options: state.options };
         });
         if (!token) return;
+        if (token.finished) { if (token.automatic) await generate({}, false, token); return; }
         let paper, error;
         try { paper = await env.read(token.task, token.options, controller.signal); } catch (caught) { error = caught; }
         await exclusive(async () => {
@@ -46,7 +50,7 @@
     function kick() {
       controller = new AbortController();
       running = work().catch(async error => {
-        await exclusive(async () => { const state = await load(); if (state.phase === 'reading') { state.phase = 'paused'; state.reason = errorText(error); for (const item of state.items) if (item.status === 'reading') item.status = 'waiting'; await save(state); } });
+        await exclusive(async () => { const state = await load(); if (state.phase === 'reading' || state.phase === 'ready' && state.autoDownload) { if (state.phase === 'reading') state.phase = 'paused'; state.reason = errorText(error); for (const item of state.items) if (item.status === 'reading') item.status = 'waiting'; await save(state); } });
       }).finally(() => { running = null; });
       running.catch(() => {});
     }
@@ -67,13 +71,20 @@
       } catch (error) { await exclusive(async () => { const state = await load(); if (state.batchId === token.batchId && state.generation === token.generation) { state.phase = 'paused'; state.reason = errorText(error); await save(state); } }); throw error; }
       finally { scanning = false; }
     }
-    async function start(ids, options) {
+    async function start(ids, options, autoDownload = false) {
       await exclusive(async () => {
         await idle(); const state = await owned();
         if (!Array.isArray(ids) || !ids.length || ids.length > 200 || new Set(ids).size !== ids.length || ids.some(id => !state.tasks.some(task => task.id === id))) throw Error('请选择清单内 1–200 份作业。');
         state.generation++; state.options = { answer: true, analysis: true, mine: false, layout: 'end', format: 'pdf', ...options }; state.items = state.tasks.filter(task => ids.includes(task.id)).map(task => ({ id: task.id, name: task.name, status: 'waiting' }));
-        state.phase = 'reading'; state.downloads = []; await env.db.clear(); await save(state);
+        state.phase = 'reading'; state.autoDownload = autoDownload; state.downloads = []; await env.db.clear(); await save(state);
       }); kick(); return get();
+    }
+    async function download(ids, options = {}) {
+      const state = await get();
+      const reusable = Array.isArray(ids) && ids.length > 0 && ids.length === state.items.length && state.items.every(item => item.status === 'complete' && ids.includes(item.id))
+        && !['answer', 'analysis', 'mine'].some(key => options[key] && !state.options[key]);
+      if (reusable) return generate(options, false);
+      return start(ids, options, true);
     }
     async function resume(failedOnly = false) {
       await exclusive(async () => {
@@ -96,9 +107,14 @@
         return state;
       });
     }
-    async function generate(options, allowPartial) {
+    async function generate(options, allowPartial, automatic) {
       const token = await exclusive(async () => {
-        await idle(); const state = await owned();
+        if (!automatic) await idle();
+        const state = await owned();
+        if (automatic) {
+          if (state.batchId !== automatic.batchId || state.generation !== automatic.generation || state.phase !== 'ready' || !state.autoDownload) return null;
+          await env.idle();
+        }
         const incomplete = state.items.filter(item => item.status !== 'complete');
         if (incomplete.length && allowPartial !== true) throw Error('部分作业失败或未读完，请重试或确认仅导出成功作业。');
         const papers = [];
@@ -115,6 +131,7 @@
         state.phase = 'generating'; state.generation++; state.reason = '正在生成文件…'; await save(state);
         return { key, account: state.account, receiptKey: `${state.batchId}:output:${state.outputId}`, batchId: state.batchId, generation: state.generation, options: settings, courseName: state.courseName };
       });
+      if (!token) return get();
       controller = new AbortController(); rendering = true;
       try {
         const downloads = await env.generate(token, controller.signal);
@@ -126,7 +143,7 @@
       return exclusive(async () => { const state = await load(); if (state.createdAt + TTL <= env.now()) { await env.db.clear(); await save(empty()); } else if (active(state)) { state.phase = 'paused'; state.generation++; state.reason = '上次导出已中断，请主动继续。'; for (const item of state.items) if (item.status === 'reading') item.status = 'waiting'; await save(state); } });
     }
     async function expire() { return exclusive(async () => { const state = await load(); if (state.account && state.createdAt + TTL <= env.now()) { controller?.abort(); env.cancel?.(); await env.db.clear(); await save(empty()); } }); }
-    return { scan, start, resume, stop, get, generate, recover, expire, drain: async () => { await running; }, isActive: async () => Boolean(running || scanning || rendering || active(await load())),
+    return { scan, start, download, resume, stop, get, generate, recover, expire, drain: async () => { await running; }, isActive: async () => Boolean(running || scanning || rendering || active(await load())),
       clear: () => exclusive(async () => { await idle(); await owned(); await env.db.clear(); await save(empty()); return empty(); }) };
   }
   root.XiaoyaHomeworkWorker = { createManager, active, TTL, errorText };

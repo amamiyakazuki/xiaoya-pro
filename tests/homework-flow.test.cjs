@@ -73,6 +73,17 @@ function fixture(options = {}) {
     send(message, sender = ui) { return new Promise((resolve, reject) => { const timer = setTimeout(() => reject(Error('worker reply timeout')), 2000); listener(message, sender, result => { clearTimeout(timer); resolve(result); }); }); },
     async settled() { for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve)); }, alarm: () => alarm({ name: 'xiaoya-tick' }) };
 }
+test('one download message reads and downloads in the background without a follow-up UI message', async () => {
+  const f = fixture(); await f.send({ type: 'homework-export:scan', tabId: 90 });
+  const started = await f.send({ type: 'homework-export:download', ids: [f.tasks[0].id], options: { format: 'both', mine: true } });
+  assert.equal(started.ok, true);
+  for (let i = 0; i < 100 && f.local.xiaoyaHomeworkExport.phase !== 'done'; i++) await f.settled();
+  assert.equal(f.local.xiaoyaHomeworkExport.phase, 'done');
+  assert.equal(f.downloads.size, 2); assert.equal(f.pages.size, 0);
+  assert.equal(f.local.xiaoyaHomeworkExport.items.length, 1);
+  assert.equal(f.calls.some(call => call.type?.startsWith('ai:')), false);
+});
+
 test('sidepanel messages run real worker/service/page extraction and preserve all task states', async () => {
   const f = fixture(); assert.equal((await f.send({ type: 'homework-export:get' })).ok, true);
   const listing = await f.send({ type: 'homework-export:scan', tabId: 90 }); assert.equal(listing.state.tasks.length, 2); assert.equal(f.pages.size, 0);

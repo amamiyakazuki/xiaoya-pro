@@ -16,7 +16,7 @@ function fixture() {
   const context = vm.createContext({ document, Date, ResizeObserver: class { observe() {} }, setInterval(fn) { poll = lastPoll = fn; return 1; }, clearInterval() { poll = null; }, chrome: { runtime: { async sendMessage(message) {
     calls.push(message); if (fail) return fail === true ? null : { ok: false, error: fail };
     const action = message.type.split(':')[1];
-    if (action === 'start') { state.phase = 'reading'; state.options = message.options; state.items = message.ids.map(id => ({ id, name: id, status: 'waiting' })); }
+    if (action === 'download') { state.phase = 'reading'; state.options = message.options; state.items = message.ids.map(id => ({ id, name: id, status: 'waiting' })); }
     if (action === 'stop') state.phase = 'paused';
     if (action === 'clear') { state.phase = 'empty'; state.tasks = []; state.items = []; delete state.batchId; }
     return { ok: true, state: structuredClone(state), courses: [{ id: '11', name: '编译原理' }] };
@@ -29,6 +29,20 @@ function fixture() {
   return { document, Event, state, calls, config, navigation, view, fail: (message = '请先登录') => { fail = message || true; }, failNavigation: () => { navigationError = true; }, flush, async poll() { await (poll || lastPoll)?.(); await flush(); }, async click(key) { document.getElementById('homework' + key).click(); await flush(); }, async check(key, checked = true) { const input = document.getElementById('homework' + key); input.checked = checked; input.dispatchEvent(new Event('change')); await flush(); } };
 }
 
+test('homework download is one action with no separate reading or generation button', async () => {
+  const f = fixture(); await f.click('ExportOpen');
+  assert.equal(Boolean(f.document.getElementById('homeworkRead')), false);
+  assert.equal(Boolean(f.document.getElementById('homeworkGenerate')), false);
+  const button = f.document.getElementById('homeworkDownload');
+  assert.equal(button.textContent, '下载所选');
+  assert.equal(button.disabled, true);
+  await f.check('All'); await f.click('Download');
+  assert.equal(f.calls.at(-1).type, 'homework-export:download');
+  assert.deepEqual(Array.from(f.calls.at(-1).ids), ['11:1', '11:2']);
+  assert.equal(f.calls.at(-1).options.format, 'pdf');
+  assert.equal(f.calls.some(call => call.type === 'homework-export:generate'), false);
+});
+
 test('homework scan uses the course opened by the student instead of loading all courses', async () => {
   const f = fixture();
   assert.equal(f.document.getElementById('homeworkEntryLabel').textContent, '作业导出');
@@ -39,7 +53,7 @@ test('homework scan uses the course opened by the student instead of loading all
   assert.equal(f.document.getElementById('homeworkScan').textContent.trim(), '扫描当前课程');
   assert.ok(f.document.getElementById('homeworkScan').closest('.resource-heading'));
   assert.ok(f.document.getElementById('homeworkAll').closest('.resource-listbar'));
-  assert.ok(f.document.getElementById('homeworkRead').closest('.dock-main'));
+  assert.ok(f.document.getElementById('homeworkDownload').closest('.dock-main'));
   await f.click('Scan');
   assert.equal(f.calls.at(-1).type, 'homework-export:scan');
   assert.equal(f.calls.at(-1).tabId, 9);
@@ -157,19 +171,19 @@ test('export panel keeps an independent selection and renders course/task names 
   assert.equal(f.view.hidden, false); assert.equal(f.document.querySelectorAll('#homeworkList img').length, 0);
   assert.match(f.document.getElementById('homeworkCount').textContent, /已选 0/);
   await f.check('All'); assert.match(f.document.getElementById('homeworkCount').textContent, /已选 2/);
-  await f.click('Read'); assert.equal(f.calls.at(-1).type, 'homework-export:start'); assert.equal(f.calls.at(-1).options.mine, false);
+  await f.click('Download'); assert.equal(f.calls.at(-1).type, 'homework-export:download'); assert.equal(f.calls.at(-1).options.mine, false);
   await f.click('Stop'); assert.equal(f.calls.at(-1).type, 'homework-export:stop');
   await f.click('ExportOpen'); assert.equal(f.view.hidden, true);
 });
 test('failed papers require the explicit partial-export action; success enables normal download', async () => {
   const f = fixture(); await f.click('ExportOpen');
   f.state.phase = 'ready'; f.state.items = [{ id: '11:1', name: '作业1', status: 'complete', questionCount: 6, missingSummary: '6 题无平台答案' }, { id: '11:2', name: '作业2', status: 'failed', error: '图片加载失败' }]; await f.poll();
-  assert.equal(f.document.getElementById('homeworkGenerate').hidden, true); assert.equal(f.document.getElementById('homeworkPartial').hidden, false);
+  assert.equal(f.document.getElementById('homeworkPartial').hidden, false);
   assert.match(f.document.getElementById('homeworkResults').textContent, /图片加载失败/);
   await f.click('Partial'); assert.equal(f.calls.at(-1).allowPartial, true);
-  f.state.items[1].status = 'complete'; await f.poll(); assert.equal(f.document.getElementById('homeworkGenerate').hidden, false);
+  f.state.items[1].status = 'complete'; await f.poll(); await f.check('All'); assert.equal(f.document.getElementById('homeworkDownload').disabled, false);
   await f.check('Answer', false); await f.check('Analysis', false); await f.check('Mine', false); assert.equal(f.document.getElementById('homeworkLayout').disabled, true);
-  await f.click('Generate'); assert.equal(f.calls.at(-1).allowPartial, false);
+  await f.click('Download'); assert.equal(f.calls.at(-1).type, 'homework-export:download');
   f.fail(); await f.poll(); assert.match(f.document.getElementById('homeworkError').textContent, /登录/);
 });
 test('export note stops after the unpublished-answer explanation', () => {
@@ -178,7 +192,7 @@ test('export note stops after the unpublished-answer explanation', () => {
 });
 test('export controls share the main panel theme without overriding primary button backgrounds', () => {
   const f = fixture(), css = require('cssom').parse(fs.readFileSync(path.resolve(__dirname, '../extension/homework-panel.css'), 'utf8'));
-  for (const key of ['Read', 'Generate']) {
+  for (const key of ['Download']) {
     const button = f.document.getElementById('homework' + key);
     assert.equal(button.classList.contains('dock-primary'), true, `${key} uses the main panel primary button`);
     assert.ok(button.textContent.trim());
@@ -207,11 +221,11 @@ test('homework export switches the main sidebar view and preserves selection whe
   assert.match(f.document.getElementById('homeworkCount').textContent, /已选 2/);
 });
 test('returning to tasks keeps background work running and preserves edited export settings', async () => {
-  const f = fixture(); await f.click('ExportOpen'); await f.check('All'); await f.click('Read');
+  const f = fixture(); await f.click('ExportOpen'); await f.check('All'); await f.click('Download');
   await f.click('ExportOpen'); const count = f.calls.length;
   await f.poll(); assert.equal(f.calls.length, count, 'a hidden export view stops its UI polling');
   assert.equal(f.state.phase, 'reading'); assert.equal(f.calls.some(call => call.type === 'homework-export:stop'), false);
-  const settings = fixture(); await settings.click('ExportOpen'); await settings.check('All'); await settings.click('Read');
+  const settings = fixture(); await settings.click('ExportOpen'); await settings.check('All'); await settings.click('Download');
   settings.state.phase = 'ready'; await settings.poll();
   await settings.check('Mine', true); await settings.click('ExportOpen'); await settings.click('ExportOpen');
   assert.equal(settings.document.getElementById('homeworkMine').checked, true);
