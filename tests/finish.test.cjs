@@ -133,7 +133,7 @@ function worker({ before, after, finish } = {}) {
       tabs: { onUpdated: { addListener() {} }, onRemoved: { addListener() {} }, async query() { return []; } }
     } });
   context.XiaoyaTaskData = { createTaskStore: () => store, finishProblem: taskData.finishProblem };
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/worker.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/worker.js'), 'utf8'), context, { filename: path.join(__dirname, '../extension/worker.js') });
   const panel = { id: 'test', url: 'chrome-extension://test/sidepanel.html' };
   return { store, sent, pings,
     send(message, sender = panel) {
@@ -249,7 +249,7 @@ test('激进模式下开始刷课变为完成任务，确认后直接提交且�
   context.XiaoyaPanelRefresh = async snapshot => { refreshed = snapshot; };
   context.XiaoyaPanelMarkDone = ids => marked.push(...ids);
   context.XiaoyaPanelRefreshData = async () => {};
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/panel-queue.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/panel-queue.js'), 'utf8'), context, { filename: path.join(__dirname, '../extension/panel-queue.js') });
   const flush = () => new Promise(resolve => setTimeout(resolve, 0));
   await flush();
 

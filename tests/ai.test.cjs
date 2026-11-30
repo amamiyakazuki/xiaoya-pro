@@ -201,7 +201,7 @@ test('real worker routing keeps video stop responsive during an AI request', asy
   const context = vm.createContext({ chrome: f.api, URL, fetch: f.fetchImpl, AbortController, TextDecoder, setTimeout, clearTimeout });
   const extension = path.join(__dirname, '../extension');
   context.importScripts = (...names) => names.forEach(name => vm.runInContext(fs.readFileSync(path.join(extension, name), 'utf8'), context));
-  vm.runInContext(fs.readFileSync(path.join(extension, 'worker.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(extension, 'worker.js'), 'utf8'), context, { filename: path.join(extension, 'worker.js') });
   assert.doesNotThrow(() => listener({ type: 42 }, sender, () => assert.fail('invalid messages are ignored')));
   const send = message => new Promise(resolve => listener(message, sender, resolve));
   const pending = send({ type: 'ai:test', requestId: 'integrated', config });

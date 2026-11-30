@@ -3,6 +3,7 @@
 dist/
 
 node_modules/
+coverage/
 
 # Local configuration and diagnostics are not source artifacts.
 .DS_Store
