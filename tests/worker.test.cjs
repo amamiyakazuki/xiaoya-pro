@@ -78,6 +78,7 @@ function workerForPanel({ sidePanel } = {}) {
     tabs: { onUpdated: { addListener(fn) { updated = fn; } }, onRemoved: { addListener() {} } }
   } });
   context.importScripts = (...names) => {
+    if (names[0] === 'homework-db.js') return;
     if (names[0] === 'resources.js') return;
     if (names[0] === 'answer-batch.js') return;
     if (names[0] === 'ai-question.js') { assert.deepEqual(names, ['ai-question.js', 'ai-client.js', 'ai-service.js']); return; }

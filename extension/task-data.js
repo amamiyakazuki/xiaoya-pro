@@ -353,8 +353,29 @@
       return refresh();
     }
 
+    async function loadCourse(courseId) {
+      if (!/^\d+$/.test(courseId)) throw new Error('请选择一门有效课程。');
+      const token = await getToken();
+      if (token === undefined) return { status: 'site-closed', tasks: [], failures: [] };
+      if (!token) return { status: 'login-required', tasks: [], failures: [] };
+      try {
+        const info = await request(PATHS.account, token, true);
+        if (info?.info?.id === undefined || info?.info?.id === null) throw new Error('账号信息不完整');
+        const account = String(info.info.id);
+        await clearOtherAccount(account);
+        const known = await readCourses();
+        const course = known[courseId] || { id: courseId, name: UNKNOWN_COURSE_NAME };
+        const result = await readCourse(course, token, []);
+        if (await getToken() !== token) throw new AuthRequiredError('登录状态已变化');
+        return { status: 'ok', account, tasks: result.tasks, failures: result.failure ? [result.failure] : [] };
+      } catch (error) {
+        if (error instanceof AuthRequiredError) return { status: 'login-required', tasks: [], failures: [] };
+        return { status: 'error', message: '课程任务读取失败，请稍后重试', tasks: [], failures: [] };
+      }
+    }
+
     return {
-      peek, load, refresh, finishTask,
+      peek, load, loadCourse, refresh, finishTask,
       checkSubmitted: async (task, account) => {
         if (!account || !/^\d+$/.test(String(task?.courseId || '')) || !/^\d+$/.test(String(task?.nodeId || '')) || ![2, 3, 4].includes(task.typeCode)) throw new Error('无法确认待核对任务的身份。');
         const token = await getToken();

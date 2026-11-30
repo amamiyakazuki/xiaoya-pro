@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>小雅助手 Pro</title>
 <link rel="stylesheet" href="sidepanel.css">
+<link rel="stylesheet" href="homework-panel.css">
 </head>
 <body>
   <main class="panel" aria-label="任务面板">
@@ -24,6 +25,25 @@
     </header>
 
     <div class="weekwrap" id="weekwrap"><section class="week" id="week" aria-label="未来 7 天"></section></div>
+    <div class="resource-entry homework-entry"><button id="homeworkExportOpen" type="button" aria-expanded="false" aria-controls="homeworkExportView"><svg id="homeworkEntryIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 2H3v12h10V6L9 2ZM9 2v4h4M5 9h6M5 11h4"/></svg><span id="homeworkEntryLabel">作业导出</span><small id="homeworkEntryHint" class="homework-entry-hint">导出线上作业</small></button></div>
+
+    <section id="homeworkExportView" class="homework-view" aria-labelledby="homeworkExportTitle" hidden>
+      <h2 id="homeworkExportTitle" class="sr-only">作业导出</h2>
+      <div id="homeworkControls" class="resource-controls">
+        <div class="resource-heading"><strong id="homeworkCourse">当前课程</strong><button id="homeworkScan" type="button">扫描当前课程</button></div>
+        <div class="listbar resource-listbar homework-list-head"><label><input id="homeworkAll" class="resource-check" type="checkbox">全选</label><span id="homeworkCount" class="list-count">尚未读取作业列表</span></div>
+      </div>
+      <div class="homework-body scroller" id="homeworkScroller">
+        <p id="homeworkStatus" class="resource-reason" role="status" aria-live="polite"></p><p id="homeworkError" role="alert" hidden></p>
+        <div id="homeworkList" class="homework-list card" aria-label="课后作业列表"></div>
+        <div id="homeworkEmpty" class="empty homework-empty"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M19 4H8a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V11L19 4ZM18 4v8h8M11 18h10M11 22h7"/></svg><strong id="homeworkEmptyTitle">先在小雅打开一门课程</strong><span id="homeworkEmptyHint">扫描当前课程，勾选需要复习的作业</span></div>
+        <ol id="homeworkResults" class="homework-results"></ol>
+        <p class="homework-note">仅导出当前账号可查看的作业。未公布的答案会注明。</p>
+      </div>
+      <div id="homeworkDock" class="homework-footer dock"><section class="dock-row" aria-label="作业导出操作"><div class="dock-main"><span class="dot" aria-hidden="true"></span><span class="dock-kind">导出</span><strong id="homeworkSelected" class="dock-count">已选 0 份</strong><span class="homework-dock-spacer"></span><button id="homeworkRead" type="button" class="dock-primary">读取所选作业</button><button id="homeworkStop" class="dock-primary dock-stop" type="button" hidden>停止</button><button id="homeworkGenerate" type="button" class="dock-primary" hidden>下载复习资料</button><button id="homeworkPartial" class="dock-soft" type="button" hidden>仅导出成功作业</button></div><div class="resource-recovery"><button id="homeworkResume" class="dock-soft" type="button" hidden>继续未完成</button><button id="homeworkRetry" class="dock-soft" type="button" hidden>重试失败项</button></div><details class="homework-export-settings"><summary><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6"/><circle cx="10" cy="4.5" r="1.8"/><circle cx="6" cy="11.5" r="1.8"/></svg><span>导出设置<small id="homeworkSettingsSummary">PDF · 含答案与解析</small></span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></summary>
+          <fieldset id="homeworkOptions"><legend class="sr-only">导出内容</legend><div class="homework-checks"><span>题目与选项始终包含</span><label><input id="homeworkAnswer" class="resource-check" type="checkbox" checked>平台正确／参考答案</label><label><input id="homeworkAnalysis" class="resource-check" type="checkbox" checked>平台解析</label><label><input id="homeworkMine" class="resource-check" type="checkbox">我的作答</label></div><div class="homework-settings"><label for="homeworkFormat">文件格式<select id="homeworkFormat"><option value="pdf">PDF</option><option value="docx">Word（.docx）</option><option value="both">PDF 和 Word</option></select></label><label for="homeworkLayout">答案位置<select id="homeworkLayout"><option value="end">统一放文末</option><option value="inline">每题后显示</option></select></label></div></fieldset>
+        <div class="homework-settings-reset"><button id="homeworkClear" class="dock-soft" type="button" title="清空本次作业列表、勾选和已读取内容，已下载的 PDF／Word 文件会保留。">重置本次导出</button></div></details></section></div>
+    </section>
 
     <div class="resource-entry"><button id="resourceDownload" type="button" aria-expanded="false" aria-controls="resourceControls resourceScroller resourceDock"><svg id="resourceEntryIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13h12V5H8L6 3H2z"/></svg><span id="resourceEntryLabel">课程资源</span><small id="resourceEntryHint">查看课件、文档和视频</small><span id="resourceEntryChevron" aria-hidden="true">›</span></button><p id="resourceStatus" role="status" aria-live="polite" hidden></p></div>
 
@@ -183,6 +203,7 @@
   <script src="sidepanel.js"></script>
   <script src="resources.js"></script>
   <script src="panel-resources.js"></script>
+  <script src="homework-panel.js"></script>
   <script src="panel-answer.js"></script>
   <script src="panel-queue.js"></script>
   <script src="panel-select.js"></script>
