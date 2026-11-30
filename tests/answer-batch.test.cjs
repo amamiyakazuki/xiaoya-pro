@@ -549,7 +549,7 @@ function background(options={}) {
    return {ok:true,protocol:6,loggedInHome:true};
   }
  }}});
- vm.runInContext(fs.readFileSync(require.resolve('../extension/worker.js'),'utf8'),context);
+ vm.runInContext(fs.readFileSync(require.resolve('../extension/worker.js'), 'utf8'), context, { filename: require.resolve('../extension/worker.js') });
  return {data,events,videoEvents,send:(message,sender={id:'ext',url:'chrome-extension://ext/sidepanel.html'})=>new Promise(resolve=>listener(message,sender,resolve))};
 }
 test('background rejects content-page batch control and unselected/unknown task IDs',async()=>{

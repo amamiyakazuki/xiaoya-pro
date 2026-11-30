@@ -74,7 +74,7 @@ function fixture() {
       })
     }
   });
-  vm.runInContext(fs.readFileSync(require.resolve('../extension/worker.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('../extension/worker.js'), 'utf8'), context, { filename: require.resolve('../extension/worker.js') });
   async function send(message, sender = { id: 'extension-id', url: 'chrome-extension://extension-id/sidepanel.html' }) {
     return new Promise(resolve => {
       const staysOpen = listener(message, sender, resolve);
@@ -197,7 +197,7 @@ test('answer toolbar hides only when inactive on media filter and names a finish
     chrome, document, state, model, filters, XiaoyaAnswerBatch: batchModel, $: id => document.getElementById(id),
     renderList() {}, update() {}, esc: value => String(value).replace(/[&<>\"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]))
   });
-  vm.runInContext(fs.readFileSync(require.resolve('../extension/panel-answer.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('../extension/panel-answer.js'), 'utf8'), context, { filename: require.resolve('../extension/panel-answer.js') });
   const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   const toolbar = document.getElementById('answerToolbar');
