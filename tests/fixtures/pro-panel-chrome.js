@@ -15,7 +15,7 @@
       return { ok: false, error: '模拟页面仅验证资源入口，其他操作请在真实扩展中使用。' };
     } },
     storage: { local: storage, session: storage, onChanged: resources.storage.onChanged },
-    tabs: { query: async () => [{ id: 1 }], onUpdated: { addListener() {} } }
+    tabs: { query: async () => [{ id: 1 }], async create({ url }) { window.open(url, '_blank', 'noopener'); }, onUpdated: { addListener() {} } }
   };
   const banner = document.createElement('p'); banner.textContent = 'Pro 界面测试 · 模拟课程，不会下载真实文件';
   banner.style.cssText = 'margin:0;padding:8px 12px;color:#826423;background:#fff4d9;font-size:12px;text-align:center';

@@ -14,7 +14,8 @@
   ],
   "host_permissions": [
     "https://whut.ai-augmented.com/*",
-    "https://oss.ai-augmented.com/*"
+    "https://oss.ai-augmented.com/*",
+    "https://vod.ai-augmented.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

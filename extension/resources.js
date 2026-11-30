@@ -7,6 +7,45 @@
     if (/\.(mp4|webm|m4v|mov|mkv|avi)$/i.test(name) || /^video\//i.test(mime)) return 'video';
     return 'other';
   }
+  function position(value) {
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+  function sortResources(files) {
+    const ranks = new Map();
+    const collator = new Intl.Collator('zh-CN', { numeric: true });
+    const entries = files.map(file => {
+      const names = [...file.chapters, file.name];
+      const ids = [...file.chapters.map((name, depth) => file.chapterIds?.[depth] || name), file.id];
+      const keys = ids.map((id, depth) => JSON.stringify([file.courseId, ...ids.slice(0, depth + 1)]));
+      for (const key of keys) if (!ranks.has(key)) ranks.set(key, ranks.size);
+      return { file, names, keys };
+    });
+    return entries.sort((a, b) => {
+      for (let depth = 0; depth < Math.min(a.keys.length, b.keys.length); depth++) {
+        if (a.keys[depth] === b.keys[depth]) continue;
+        const left = position(a.file.sortPath?.[depth]);
+        const right = position(b.file.sortPath?.[depth]);
+        if (left !== null || right !== null) {
+          if (left === null) return 1;
+          if (right === null) return -1;
+          return left - right || ranks.get(a.keys[depth]) - ranks.get(b.keys[depth]);
+        }
+        // Older saved scans have no platform positions. Keep numbered chapters
+        // and files in natural order, preserving source order for other names.
+        const numberedA = /^(?:第\s*)?\d/.test(a.names[depth]);
+        const numberedB = /^(?:第\s*)?\d/.test(b.names[depth]);
+        if (numberedA !== numberedB) return numberedA ? -1 : 1;
+        if (numberedA) {
+          const order = collator.compare(a.names[depth], b.names[depth]);
+          if (order) return order;
+        }
+        return ranks.get(a.keys[depth]) - ranks.get(b.keys[depth]);
+      }
+      return a.keys.length - b.keys.length;
+    }).map(entry => entry.file);
+  }
   function buildResources(rows, courseId) {
     if (!Array.isArray(rows)) throw new Error('课程资源列表格式异常，请重新扫描。');
     const nodes = new Map();
@@ -14,9 +53,10 @@
       if (typeof row.id !== 'string' || !row.id || nodes.has(row.id)) throw new Error('课程资源 ID 异常或重复，未完成扫描。');
       nodes.set(row.id, row);
     }
-    return rows.filter(row => row.del !== 2 && (row.type === 6 || row.type === 9)).map(row => {
+    return sortResources(rows.filter(row => row.del !== 2 && (row.type === 6 || row.type === 9)).map(row => {
       const chapters = [];
       const chapterIds = [];
+      const sortPath = [position(row.sort_position)];
       const visited = new Set([row.id]);
       let parent = row.parent_id;
       while (parent && parent !== '1' && parent !== '0') {
@@ -24,13 +64,13 @@
         visited.add(parent);
         const node = nodes.get(parent);
         if (!node) throw new Error('课程目录不完整，请重新扫描。');
-        if (node.name && !(node.name === 'root' && node.parent_id === '1')) { chapters.unshift(node.name); chapterIds.unshift(node.id); }
+        if (node.name && !(node.name === 'root' && node.parent_id === '1')) { chapters.unshift(node.name); chapterIds.unshift(node.id); sortPath.unshift(position(node.sort_position)); }
         parent = node.parent_id;
       }
       return { courseId, id: row.id, parentId: row.parent_id, name: row.name || '未命名文件',
         mime: row.mimetype || '', type: row.type, kind: row.type === 9 ? 'video' : kind(row.name, row.mimetype),
-        public: row.public, download: row.download, chapters, chapterIds, selected: false };
-    });
+        public: row.public, download: row.download, chapters, chapterIds, sortPath, selected: false };
+    }));
   }
   const filtered = (files, type) => type === 'all' ? files : files.filter(file => file.kind === type);
   function select(files, ids, selected) {
@@ -52,7 +92,7 @@
   function checkUrl(value) {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password ||
-      !['oss.ai-augmented.com', 'whut.ai-augmented.com'].includes(url.hostname) ||
+      !['oss.ai-augmented.com', 'whut.ai-augmented.com', 'vod.ai-augmented.com'].includes(url.hostname) ||
       /\.(m3u8|mpd|html?|aspx)(?:$|\/)/i.test(url.pathname)) throw new Error('来源不是已验证的文件地址，无法下载。');
     return url;
   }
@@ -68,7 +108,7 @@
     if ((['ppt', 'word'].includes(type) && !zip && !office) || (type === 'pdf' && !pdf) || (type === 'video' && !video)) throw new Error('文件内容与资源类型不符，未保存。');
     return true;
   }
-  const api = { kind, buildResources, filtered, select, safeSegment, filename, checkUrl, validateFile };
+  const api = { kind, buildResources, sortResources, filtered, select, safeSegment, filename, checkUrl, validateFile };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.XiaoyaResources = api;
 })();

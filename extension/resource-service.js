@@ -3,8 +3,16 @@
   function createService({ chrome, assertIdle }) {
     let pdfDocument;
     let ready;
+    async function ensureOffscreen() {
+      if (!pdfDocument) pdfDocument = (async () => {
+        const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('resource-offscreen.html')] });
+        if (!contexts.length) await chrome.offscreen.createDocument({ url: 'resource-offscreen.html', reasons: ['BLOBS'], justification: '在本机将课程预览图片按页序合成 PDF，并提供下载所需的 Blob 地址。' });
+      })().finally(() => { pdfDocument = null; });
+      await pdfDocument;
+    }
     const manager = root.XiaoyaDownloadWorker.createManager({
       chrome, R: root.XiaoyaResources, now: () => Date.now(), uuid: () => crypto.randomUUID(),
+      debug: (event, values) => console.debug('[课程资源]', event, values),
       tab: id => chrome.tabs.get(id), assertIdle,
       async platform(action, tabId, courseId, resource) {
         let timeout;
@@ -30,11 +38,7 @@
       },
       probe: root.XiaoyaDownloadWorker.probeFile,
       async createPdf(images, pageCount, key) {
-        if (!pdfDocument) pdfDocument = (async () => {
-          const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('resource-offscreen.html')] });
-          if (!contexts.length) await chrome.offscreen.createDocument({ url: 'resource-offscreen.html', reasons: ['BLOBS'], justification: '在本机将课程预览图片按页序合成 PDF，并提供下载所需的 Blob 地址。' });
-        })().finally(() => { pdfDocument = null; });
-        await pdfDocument;
+        await ensureOffscreen();
         const result = await chrome.runtime.sendMessage({ type: 'resource-pdf-build', images, pageCount, key });
         if (!result?.ok) throw Error(result?.error || '预览 PDF 生成失败。');
         return result;
@@ -52,21 +56,14 @@
     })();
     ready.catch(() => {});
     chrome.downloads.onChanged.addListener(() => { void ready.then(() => manager.tick()).catch(() => {}); });
-    const panel = sender => sender.id === chrome.runtime.id && !sender.tab && [chrome.runtime.getURL('sidepanel.html'), chrome.runtime.getURL('downloads.html')].includes(sender.url?.split('?')[0]);
+    const panel = sender => sender.id === chrome.runtime.id && !sender.tab && sender.url?.split('?')[0] === chrome.runtime.getURL('sidepanel.html');
     return {
+      ensureOffscreen,
       async isActive() { await ready; return manager.isActive(); },
       async tick() { await ready; return manager.tick(); },
       async handle(message, sender) {
-        if (!panel(sender)) throw Error('资源操作只能从 Pro 侧栏或资源管理页面发起。');
+        if (!panel(sender)) throw Error('资源操作只能从 Pro 侧栏发起。');
         await ready;
-        if (message.type === 'resource-open') {
-          await assertIdle();
-          const url = chrome.runtime.getURL(`downloads.html?tabId=${encodeURIComponent(message.tabId)}`);
-          const existing = await chrome.tabs.query({ url: chrome.runtime.getURL('downloads.html') + '*' });
-          if (existing.length) await chrome.tabs.update(existing[0].id, { url, active: true });
-          else await chrome.tabs.create({ url, active: true });
-          return { ok: true };
-        }
         return manager.command(message);
       }
     };

@@ -419,8 +419,8 @@ async function handle(message, sender) {
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type === 'resource-pdf-progress' && sender.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL('resource-offscreen.html')) { reply({ ok: true }); return; }
-  const resource = /^resource-(?:open|get|scan|select|start|stop|resume|retry)$/.test(message?.type);
-  if (resource && ['resource-stop', 'resource-get'].includes(message.type)) {
+  const resource = /^resource-(?:get|progress|scan|select|start|stop|resume|retry)$/.test(message?.type);
+  if (resource && ['resource-stop', 'resource-get', 'resource-progress'].includes(message.type)) {
     handle(message, sender).then(reply, error => reply({ error: error.message }));
     return true;
   }
