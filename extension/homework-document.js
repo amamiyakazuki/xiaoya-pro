@@ -4,10 +4,25 @@
   const heading = (text, level = 1, pageBreak = false) => p(text, { heading: level, pageBreak });
   const missing = { unpublished: '平台未公布', missing: '平台未提供', empty: '未作答' };
   const date = value => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date(value || Date.now()));
+  function exportTitle(batch) {
+    const course = batch.courseName || '当前课程';
+    const labels = batch.papers.map(paper => [...new Set([...(paper.task.chapters || []), paper.task.name || paper.title || '未命名作业'].map(value => value.trim()).filter(Boolean))].join('－'));
+    const summary = batch.papers.length > 1 ? `作业汇总（共${batch.papers.length}份）－` : '';
+    const suffix = `－复习资料${batch.failed?.length ? '（部分导出）' : ''}`;
+    const full = `${course}－${summary}${labels.join('、')}${suffix}`;
+    if (full.length <= 88) return full;
+    // Keep long exports readable while distinguishing selections whose visible
+    // names share the same prefix. Full task names remain in the document body.
+    const identity = full + JSON.stringify(batch.papers.map(paper => [paper.task.id, paper.task.taskId, paper.task.nodeId]));
+    let hash = 2166136261;
+    for (let i = 0; i < identity.length; i++) hash = Math.imul(hash ^ identity.charCodeAt(i), 16777619);
+    return `${course.slice(0, 20)}－${summary}${labels[0].slice(0, 30)}…－${(hash >>> 0).toString(16).padStart(8, '0')}${suffix}`;
+  }
   function compose(batch, options = {}) {
     options = { answer: true, analysis: true, mine: false, layout: 'end', ...options };
     if (!batch.papers?.length) throw Error('没有可导出的完整作业。');
-    const blocks = [heading(`${batch.courseName} 课后作业复习资料`), p(`导出日期：${date(batch.createdAt)}　作业：${batch.papers.length} 份　题目：${batch.papers.reduce((n, paper) => n + paper.questionCount, 0)} 题`), heading('作业目录', 2)];
+    const title = exportTitle(batch);
+    const blocks = [heading(title), p(`导出日期：${date(batch.createdAt)}　作业：${batch.papers.length} 份　题目：${batch.papers.reduce((n, paper) => n + paper.questionCount, 0)} 题`), heading('作业目录', 2)];
     batch.papers.forEach((paper, i) => blocks.push(p(`${i + 1}. ${paper.task.name}（${paper.questionCount} 题）`)));
     if (batch.failed?.length) {
       blocks.push(p(`本资料为部分导出，包含上列 ${batch.papers.length} 份作业。`));
@@ -51,7 +66,7 @@
       for (const q of paper.questions) question(q, blocks);
     }
     if (answers.length) blocks.push(heading('答案与解析', 1, true), ...answers);
-    return { title: `${batch.courseName} 课后作业复习资料`, blocks };
+    return { title, blocks };
   }
   function imageSize(run, width = 475, height = 650) {
     if (!run.width || !run.height || !run.image?.startsWith('data:image/')) throw Error('导出图片缺少内容或尺寸。');

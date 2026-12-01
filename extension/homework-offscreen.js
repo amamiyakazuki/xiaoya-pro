@@ -45,7 +45,7 @@
         if (!blob?.size) throw Error('生成的文档为空。');
         files.push({ format, url: URL.createObjectURL(blob), size: blob.size });
       }
-      return { ok: true, files };
+      return { ok: true, files, title: model.title };
     })().then(reply).catch(error => { release(message.key); reply({ ok: false, error: error.message || '文档生成失败。' }); }).finally(() => { if (builds.get(message.key) === build) builds.delete(message.key); clearInterval(keepAlive); });
     return true;
   });

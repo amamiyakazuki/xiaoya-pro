@@ -3,6 +3,47 @@ const assert = require('node:assert/strict');
 const H = require('../extension/homework-document.js');
 const p = text => [{ type: 'paragraph', runs: [{ text }] }];
 const paper = { task: { name: '第一章', courseName: '编译原理', chapters: ['第一章'] }, questionCount: 1, questions: [{ id: 'question_1', number: '1', typeLabel: '简答题', score: '3', stem: p('问题正文'), options: [], parts: [], answer: { status: 'available', content: p('标准答案内容') }, analysis: { status: 'available', content: p('解释内容') }, mine: { status: 'available', content: p('自己的答案') } }] };
+
+test('export title identifies the selected assignment and chapter in the heading and PDF metadata', () => {
+  const first = { ...paper, task: { id: '1', name: '作业/测练', chapters: ['0 绪论', '随堂小测'] } };
+  const second = { ...paper, task: { id: '2', name: '作业/测练(2)', chapters: ['2 对称加密算法', '随堂小测'] } };
+  const one = H.compose({ courseName: '信息安全', papers: [first] });
+  const two = H.compose({ courseName: '信息安全', papers: [second] });
+  assert.equal(one.title, '信息安全－0 绪论－随堂小测－作业/测练－复习资料');
+  assert.notEqual(one.title, two.title);
+  assert.match(two.title, /2 对称加密算法.*作业\/测练\(2\)/);
+  assert.equal(two.blocks[0].runs[0].text, two.title);
+  assert.equal(H.pdfDefinition(two).info.title, two.title);
+  const combined = H.compose({ courseName: '信息安全', papers: [first, second] });
+  assert.match(combined.title, /作业汇总.*共2份/);
+  assert.match(combined.title, /0 绪论.*2 对称加密算法/);
+});
+
+test('export titles deduplicate chapter names, label partial output and handle missing metadata', () => {
+  assert.equal(H.compose({ courseName: '编译原理', papers: [paper] }).title, '编译原理－第一章－复习资料');
+  const partial = H.compose({ courseName: '编译原理', papers: [paper], failed: [{ name: '第二章', error: '未读取' }] });
+  assert.match(partial.title, /第一章.*部分导出/); assert.doesNotMatch(partial.title, /第二章/);
+  const unnamed = { ...paper, task: {} };
+  assert.equal(H.compose({ papers: [unnamed] }).title, '当前课程－未命名作业－复习资料');
+  assert.equal(H.compose({ papers: [{ ...unnamed, title: '平台标题' }] }).title, '当前课程－平台标题－复习资料');
+});
+
+test('long export titles stay bounded and distinguish batches with identical visible prefixes', async () => {
+  const first = { ...paper, task: { id: '1', name: '很长的作业标题'.repeat(20), chapters: ['很长的章节名称'.repeat(20)] } };
+  const second = { ...paper, task: { id: '2', name: '第二份作业' } };
+  const third = { ...paper, task: { id: '3', name: '第三份作业' } };
+  const courseName = '很长的课程名称'.repeat(20);
+  const one = H.compose({ courseName, papers: [first, second] });
+  const two = H.compose({ courseName, papers: [first, third] });
+  assert.ok(one.title.length <= 88); assert.ok(two.title.length <= 88);
+  assert.notEqual(one.title, two.title);
+  assert.equal(one.title, H.compose({ courseName, papers: [first, second] }).title);
+  assert.match(one.title, /作业汇总（共2份）/);
+  const { unzipSync, strFromU8 } = require('fflate');
+  const files = unzipSync(new Uint8Array(await (await H.docxBlob(one, require('docx'))).arrayBuffer()));
+  assert.ok(strFromU8(files['docProps/core.xml']).includes(one.title));
+  assert.ok(strFromU8(files['word/document.xml']).includes(one.title));
+});
 test('both exporters use one projected document and do not leak excluded answers', () => {
   const model = H.compose({ courseName: '编译原理', papers: [paper], failed: [] }, { answer: false, analysis: false, mine: false });
   assert.match(JSON.stringify(model), /问题正文/);

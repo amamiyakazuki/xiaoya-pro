@@ -7,6 +7,28 @@ const { orderedTasks } = require('../extension/homework-service.js');
 const task = { id: '11:31', courseId: '11', nodeId: '21', taskId: '31', courseName: '课程', name: '作业', typeCode: 2, url: 'https://whut.ai-augmented.com/app/jx-web/mycourse/11/resource/_/21' };
 const rows = [{ id: '20', parent_id: '1', name: '第二章' }, { id: '21', parent_id: '20', name: '章节作业', task_id: '31' }];
 
+test('download filename uses the rendered assignment title and safely removes path characters', async () => {
+  const f = fixture();
+  f.chrome.runtime.sendMessage = async () => ({ ok: true, title: '信息安全－2 对称加密算法－作业/测练(2)－复习资料', files: [{ format: 'pdf', url: 'blob:file' }, { format: 'docx', url: 'blob:word' }] });
+  await f.env.generate({ key: 'names', courseName: '信息安全', options: { format: 'both' } }, new AbortController().signal);
+  const filenames = f.calls.filter(value => value.filename).map(value => value.filename);
+  assert.equal(filenames.length, 2);
+  for (const filename of filenames) {
+    assert.match(filename, /信息安全－2 对称加密算法－作业_测练\(2\)－复习资料－\d{4}-\d{2}-\d{2}\.(pdf|docx)$/);
+    assert.equal(filename.split('/').length, 4);
+  }
+});
+
+test('missing rendered titles fail before downloading and still release generated files', async () => {
+  for (const title of [undefined, '', 123]) {
+    const f = fixture(), send = f.chrome.runtime.sendMessage;
+    f.chrome.runtime.sendMessage = async message => message.type === 'homework-render:build' ? { ok: true, title, files: [{ format: 'pdf', url: 'blob:file' }] } : send(message);
+    await assert.rejects(f.env.generate({ key: 'invalid-title', courseName: '课程', options: {} }, new AbortController().signal), /资料标题缺失/);
+    assert.equal(f.calls.some(value => value.filename), false);
+    assert.equal(f.calls.at(-1).type, 'homework-render:release');
+  }
+});
+
 test('render progress requires the current offscreen sender and render identity', async () => {
   const f = fixture(), updates = [];
   const sender = { id: 'pro', url: 'chrome-extension://pro/resource-offscreen.html' };
@@ -79,7 +101,7 @@ function fixture(options = {}) {
   let env, created = 0;
   const calls = [], tabs = new Map(), data = new Map(), state = { phase: 'listed', items: [], tasks: [task] };
   const chrome = {
-    runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, async sendMessage(message) { calls.push(message); return { ok: true, files: options.files || [{ format: 'pdf', url: 'blob:file' }] }; } },
+    runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, async sendMessage(message) { calls.push(message); return { ok: true, title: '课程－第二章作业－复习资料', files: options.files || [{ format: 'pdf', url: 'blob:file' }] }; } },
     storage: { local: { async get() { return {}; }, async set() {} } },
     tabs: { onCreated: { addListener() {} }, async create(data) { const tab = { ...data, id: ++created, status: 'complete' }; tabs.set(tab.id, tab); return tab; }, async get(id) { const tab = tabs.get(id); if (!tab) throw Error('closed'); return tab; }, async remove(id) { calls.push({ removed: id }); tabs.delete(id); } },
     scripting: { async executeScript(value) {

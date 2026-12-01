@@ -14,7 +14,7 @@ function fixture(options = {}) {
     chrome: { runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, sendMessage: async message => { progress.push(message); }, onMessage: { addListener(fn) { listener = fn; } } } },
     pdfMake: { addVirtualFileSystem(value) { calls.push(value); }, createPdf: () => ({ getBlob(fn) { fn(new Blob(['%PDF-test'])); } }) }, XiaoyaDocx: {},
     XiaoyaHomeworkDB: { createDB: () => ({ get: async () => options.missing ? null : {} }) },
-    XiaoyaHomeworkDocument: { compose: () => ({}), pdfDefinition: () => ({}), pdfBlob: async () => { await options.pdfGate; return new Blob(['%PDF-test']); }, docxBlob: async () => new Blob(options.empty ? [] : ['PKtest']) }
+    XiaoyaHomeworkDocument: { compose: () => ({ title: '课程－第二章作业－复习资料' }), pdfDefinition: () => ({}), pdfBlob: async () => { await options.pdfGate; return new Blob(['%PDF-test']); }, docxBlob: async () => new Blob(options.empty ? [] : ['PKtest']) }
   });
   const file = path.resolve(__dirname, '../extension/homework-offscreen.js'); vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
   const sender = { id: 'pro', url: 'chrome-extension://pro/worker.js' };
@@ -31,6 +31,7 @@ test('offscreen shares local libraries, generates requested formats and releases
   const f = fixture();
   const result = await f.send({ type: 'homework-render:build', key: 'b1', options: { format: 'both' } });
   assert.equal(result.ok, true); assert.deepEqual(Array.from(result.files, file => file.format), ['pdf', 'docx']);
+  assert.equal(result.title, '课程－第二章作业－复习资料');
   assert.equal(f.calls.filter(value => typeof value === 'string').every(src => src.startsWith('chrome-extension://pro/')), true);
   await f.send({ type: 'homework-render:release', key: 'b1' }); assert.equal(f.released.length, 2);
   await f.send({ type: 'homework-render:build', key: 'b2', options: { format: 'pdf' } });

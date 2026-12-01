@@ -165,6 +165,7 @@
         try {
           const response = await chrome.runtime.sendMessage({ type: 'homework-render:build', key: token.key, renderId: token.renderId, options: token.options });
           if (!response?.ok) throw Error(response?.error || '作业文档生成失败。');
+          if (typeof response.title !== 'string' || !response.title.trim()) throw Error('导出资料标题缺失，请重新生成文件。');
           const downloads = [];
           const receiptKey = token.receiptKey || token.key + ':downloads';
           const receipts = (await db.get(receiptKey)) || {};
@@ -173,7 +174,7 @@
             await check(signal);
             if (token.account && token.account !== await store.currentAccount()) throw Error('当前账号与导出批次不一致，已停止下载。');
             const name = root.XiaoyaResources.safeSegment(token.courseName);
-            const filename = `小雅课程/${name}/作业导出/${name}－课后作业复习资料－${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())}.${file.format}`;
+            const filename = `小雅课程/${name}/作业导出/${root.XiaoyaResources.safeSegment(response.title)}－${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())}.${file.format}`;
             let receipt = receipts[file.format], id = receipt?.downloadId;
             if (receipt?.dispatching && !Number.isInteger(id)) throw Error('上次文件下载的派发结果不明，请核对浏览器下载记录；确认后重新读取作业再导出，避免重复下载。');
             if (Number.isInteger(id)) {

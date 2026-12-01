@@ -45,7 +45,10 @@ function fixture(options = {}) {
   const chrome = { runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, onMessage: { addListener(fn) { listener = fn; } }, getContexts: async () => [],
     async sendMessage(message) { calls.push(message); if (message.type === 'homework-render:build') {
       if (options.progress) await new Promise(resolve => listener({ type: 'homework-render:progress', key: message.key, renderId: message.renderId, progress: { stage: 'rendering', format: 'pdf', current: 0, total: 2 } }, { id: 'pro', url: 'chrome-extension://pro/resource-offscreen.html' }, resolve));
-      if (options.matching) renders.push(await context.XiaoyaHomeworkDB.createDB().get(message.key)); return { ok: true, files: [{ format: 'pdf', url: 'blob:pdf' }, { format: 'docx', url: 'blob:docx' }] }; } return { ok: true }; } },
+      const batch = await context.XiaoyaHomeworkDB.createDB().get(message.key);
+      if (options.matching) renders.push(batch);
+      const model = require('../extension/homework-document.js').compose(batch, message.options);
+      return { ok: true, title: model.title, files: [{ format: 'pdf', url: 'blob:pdf' }, { format: 'docx', url: 'blob:docx' }] }; } return { ok: true }; } },
     storage: {}, alarms: { create() {}, onAlarm: { addListener(fn) { alarm = fn; } } }, sidePanel: { setPanelBehavior: async () => {} },
     offscreen: { async createDocument(data) { calls.push(data); } },
     tabs: { onCreated: { addListener() {} }, onUpdated: { addListener() {} }, onRemoved: { addListener() {} },
@@ -84,6 +87,21 @@ test('offscreen progress bypasses the pending export command without deadlocking
   const result = await f.send({ type: 'homework-export:generate', options: { format: 'both' } });
   assert.equal(result.state.phase, 'done');
   assert.ok(f.progress.some(value => value.stage === 'rendering' && value.format === 'pdf'));
+});
+
+test('consecutive exports from the same course use different assignment filenames in both formats', async () => {
+  const f = fixture(); await f.send({ type: 'homework-export:scan', tabId: 90 });
+  for (const task of f.tasks) {
+    await f.send({ type: 'homework-export:download', ids: [task.id], options: { format: 'both' } });
+    for (let i = 0; i < 100 && f.local.xiaoyaHomeworkExport.phase !== 'done'; i++) await f.settled();
+    assert.equal(f.local.xiaoyaHomeworkExport.phase, 'done');
+  }
+  const filenames = [...f.downloads.values()].map(value => value.filename);
+  assert.equal(filenames.length, 4);
+  const pdfs = filenames.filter(name => name.endsWith('.pdf'));
+  assert.match(pdfs[0], /第1章作业/); assert.match(pdfs[1], /第2章作业/);
+  assert.notEqual(pdfs[0], pdfs[1]);
+  for (const pdf of pdfs) assert.ok(filenames.includes(pdf.replace(/\.pdf$/, '.docx')));
 });
 
 test('matching papers pass injected reading, IndexedDB, document composition and download receipts', async () => {
