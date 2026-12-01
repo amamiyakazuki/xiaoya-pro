@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '../extension');
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
+  if (url.pathname === '/homework-formula.html') { response.setHeader('Content-Type', mime['.html']); return response.end(fs.readFileSync(path.join(__dirname, 'fixtures/homework-formula-browser.html'))); }
   if (url.pathname === '/test-chrome.js') { response.setHeader('Content-Type', mime['.js']); return response.end(fs.readFileSync(path.join(__dirname, 'fixtures/browser-chrome.js'))); }
   if (url.pathname === '/pro-panel-chrome.js') { response.setHeader('Content-Type', mime['.js']); return response.end(fs.readFileSync(path.join(__dirname, 'fixtures/pro-panel-chrome.js'))); }
   const filename = path.resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/sidepanel.html' : url.pathname));

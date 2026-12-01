@@ -41,16 +41,18 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .resource-entry small { color: var(--muted); font-size: 10px; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #resourceEntryLabel { flex: none; width: 6em; }
 #resourceEntryChevron { flex: none; width: 8px; }
-#resourceEntryLabel, #resourceEntryHint, #resourceEntryIcon { animation: resourceEntryBack .2s var(--ease-out); }
-.resource-mode #resourceEntryLabel, .resource-mode #resourceEntryHint, .resource-mode #resourceEntryIcon { animation-name: resourceEntryIn; }
+#resourceEntryLabel, #resourceEntryHint, #resourceEntryIcon, #homeworkEntryLabel, #homeworkEntryHint, #homeworkEntryIcon { animation: resourceEntryBack .2s var(--ease-out); }
+.resource-mode #resourceEntryLabel, .resource-mode #resourceEntryHint, .resource-mode #resourceEntryIcon,
+.homework-mode #homeworkEntryLabel, .homework-mode #homeworkEntryHint, .homework-mode #homeworkEntryIcon { animation-name: resourceEntryIn; }
 @keyframes resourceEntryIn { from { opacity: .25; } to { opacity: 1; } }
 @keyframes resourceEntryBack { from { opacity: .25; } to { opacity: 1; } }
 .resource-entry p { font-size: 11px; margin: 5px 2px; color: var(--urgent); overflow-wrap: anywhere; }
 .resource-mode > .controls, .resource-mode > #listbar, .resource-mode > #scroller, .resource-mode > #dock,
 .resource-mode #weekwrap { display: none; }
-.resource-mode #briefWrap, .resource-mode #searchBtn, .resource-mode #refresh { visibility: hidden; }
-#resourceControls, #resourceScroller, .panel > .controls, .panel > #scroller { animation: rise .22s var(--ease-out); }
-.resource-mode #resourceDock { animation: resourceDockIn .25s var(--ease-out); }
+.resource-mode #briefWrap, .resource-mode #searchBtn, .resource-mode #refresh,
+.homework-mode #briefWrap, .homework-mode #searchBtn, .homework-mode #refresh { visibility: hidden; }
+#resourceControls, #resourceScroller, #homeworkControls, #homeworkScroller, .panel > .controls, .panel > #scroller { animation: rise .22s var(--ease-out); }
+.resource-mode #resourceDock, .homework-mode #homeworkDock { animation: resourceDockIn .25s var(--ease-out); }
 @keyframes resourceDockIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 .resource-controls { flex: none; padding: 5px 16px 0; }
 .resource-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }

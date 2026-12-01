@@ -4,7 +4,8 @@ if (typeof importScripts === 'function') importScripts('ai-question.js', 'ai-cli
 const aiService = globalThis.XiaoyaAIService?.createService();
 if (typeof importScripts === 'function') importScripts('answer-batch.js', 'answer-driver.js');
 if (typeof importScripts === 'function') importScripts('resources.js', 'resource-platform.js', 'resource-worker.js', 'resource-service.js');
-let answerEngine, answerDriver, answerStartEpoch = 0, pendingAnswerStarts = 0;
+if (typeof importScripts === 'function') importScripts('homework-db.js', 'homework-page.js', 'homework-worker.js', 'homework-service.js');
+let answerEngine, answerDriver, answerStartEpoch = 0, pendingAnswerStarts = 0, pendingHomeworkCommands = 0;
 const answerStore = globalThis.XiaoyaTaskData?.createTaskStore();
 function answers() {
   if (answerEngine) return answerEngine;
@@ -122,6 +123,7 @@ const PENDING = 'xiaoyaPendingScan';
 const SELECTED_PAGE_TIMEOUT = 45000;
 const resourceService = chrome.downloads && globalThis.XiaoyaResourceService?.createService({ chrome,
   async assertIdle() {
+    if (pendingHomeworkCommands || await homeworkService?.isActive()) throw Error('作业导出正在运行或准备中，请先停止。');
     const stored = await chrome.storage.session.get([KEY, PENDING]);
     if (stored[KEY]?.enabled || stored[PENDING]) throw Error('学习队列正在运行或等待登录，请先在侧栏停止。');
     if (globalThis.XiaoyaAnswerBatch) {
@@ -130,7 +132,18 @@ const resourceService = chrome.downloads && globalThis.XiaoyaResourceService?.cr
     }
   }
 });
+const homeworkService = chrome.downloads && globalThis.indexedDB && globalThis.XiaoyaHomeworkService?.createService({ chrome, store: answerStore,
+  ensureOffscreen: () => resourceService.ensureOffscreen(),
+  async assertIdle() {
+    if (await resourceService?.isActive()) throw Error('资源下载正在运行，请先停止。');
+    const stored = await chrome.storage.session.get([KEY, PENDING]);
+    if (stored[KEY]?.enabled || stored[PENDING]) throw Error('学习队列正在运行或等待登录，请先停止。');
+    await answers().get();
+    if (pendingAnswerStarts || answerEngine.busy()) throw Error('自动作答正在运行或准备中，请先停止。');
+  }
+});
 async function assertResourcesIdle() {
+  if (pendingHomeworkCommands || await homeworkService?.isActive()) throw Error('作业导出正在运行或准备中，请先停止。');
   if (await resourceService?.isActive()) throw Error('资源任务正在运行，请先停止资源下载。');
 }
 function isAnswerTab(tab) {
@@ -418,6 +431,20 @@ async function handle(message, sender) {
     }
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === 'homework-render:progress') {
+    Promise.resolve(homeworkService?.progress(message, sender)).then(() => reply({ ok: true }), () => reply({ ok: false })); return true;
+  }
+  if (message?.type === 'homework-export:heartbeat' && sender.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL('resource-offscreen.html')) { reply({ ok: true }); return; }
+  if (typeof message?.type === 'string' && message.type.startsWith('homework-export:')) {
+    if (!homeworkService) { reply({ ok: false, error: '作业导出模块不可用，请重新加载扩展。' }); return true; }
+    const action = () => homeworkService.handle(message, sender);
+    if (['get', 'stop', 'courses'].includes(message.type.slice('homework-export:'.length))) action().then(reply, error => reply({ ok: false, error: error.message }));
+    else {
+      if (answerPanel(sender)) pendingHomeworkCommands++;
+      videoCommands = videoCommands.then(action).finally(() => { if (answerPanel(sender)) pendingHomeworkCommands--; }).then(reply, error => reply({ ok: false, error: error.message }));
+    }
+    return true;
+  }
   if (message?.type === 'resource-pdf-progress' && sender.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL('resource-offscreen.html')) { reply({ ok: true }); return; }
   const resource = /^resource-(?:get|progress|scan|select|start|stop|resume|retry)$/.test(message?.type);
   if (resource && ['resource-stop', 'resource-get', 'resource-progress'].includes(message.type)) {
@@ -473,6 +500,7 @@ async function tickVideo() {
   }
 }
 chrome.alarms.onAlarm.addListener(async alarm => {
+  if (alarm.name === 'xiaoya-tick') await homeworkService?.expire().catch(() => {});
   if (alarm.name === 'xiaoya-download-retry' || alarm.name === 'xiaoya-tick') await resourceService?.tick();
   if (alarm.name !== 'xiaoya-tick') return;
   const recovery = globalThis.XiaoyaAnswerBatch ? answers().get().catch(() => {}) : null;
