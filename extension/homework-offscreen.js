@@ -24,16 +24,20 @@
     const build = { cancelled: false };
     builds.set(message.key, build);
     const check = () => { if (build.cancelled) throw Error('已停止文档生成。'); };
+    const progress = value => { check(); return chrome.runtime.sendMessage({ type: 'homework-render:progress', key: message.key, renderId: message.renderId, progress: value }).catch(() => {}); };
     const keepAlive = setInterval(() => { void chrome.runtime.sendMessage({ type: 'homework-export:heartbeat' }).catch(() => {}); }, 20000);
     (async () => {
+      await progress({ stage: 'loading' });
       await load(); check();
       const batch = await XiaoyaHomeworkDB.createDB().get(message.key);
       check();
       if (!batch) throw Error('导出内容已清理，请重新读取。');
+      await progress({ stage: 'composing' });
       const model = XiaoyaHomeworkDocument.compose(batch, message.options), files = [];
       urls.set(message.key, files);
       const formats = message.options.format === 'both' ? ['pdf', 'docx'] : [message.options.format];
       for (const format of formats) {
+        await progress({ stage: 'rendering', format, current: files.length, total: formats.length });
         let blob;
         if (format === 'pdf') blob = await XiaoyaHomeworkDocument.pdfBlob(model, pdfMake);
         else blob = await XiaoyaHomeworkDocument.docxBlob(model, XiaoyaDocx);

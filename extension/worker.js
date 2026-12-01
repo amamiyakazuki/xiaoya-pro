@@ -431,6 +431,9 @@ async function handle(message, sender) {
     }
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === 'homework-render:progress') {
+    Promise.resolve(homeworkService?.progress(message, sender)).then(() => reply({ ok: true }), () => reply({ ok: false })); return true;
+  }
   if (message?.type === 'homework-export:heartbeat' && sender.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL('resource-offscreen.html')) { reply({ ok: true }); return; }
   if (typeof message?.type === 'string' && message.type.startsWith('homework-export:')) {
     if (!homeworkService) { reply({ ok: false, error: '作业导出模块不可用，请重新加载扩展。' }); return true; }

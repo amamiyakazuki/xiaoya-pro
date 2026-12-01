@@ -17,6 +17,15 @@
       if (el.nodeType === 3) return [{ text: el.textContent.replace(/\u00a0/g, ' '), ...style }];
       if (el.nodeType !== 1 || el.matches('script,style,button,input,textarea,select,.xiaoya-ai-float,.ext_question_operate,[hidden]')) return [];
       if (el.matches('video,audio,iframe,object,embed')) fail('题目包含尚不支持的音视频或嵌入材料。');
+      if (el.matches('.katex')) {
+        const source = text(el.querySelector('annotation[encoding="application/x-tex"]'));
+        // The platform also wraps plain JSON text lists in KaTeX. Keep their
+        // complete source editable and avoid duplicate MathML/visual text.
+        try {
+          const value = JSON.parse(source);
+          if (Array.isArray(value) && value.length && value.every(item => typeof item === 'string')) return [{ text: source, ...style }];
+        } catch { /* Mathematical TeX continues through the formula renderer. */ }
+      }
       if (el.matches('img,svg,canvas,math,.katex,.MathJax,.mathjax,math-field,[data-latex],[data-tex]')) {
         if (!asset) fail('图片或公式读取器不可用。');
         return [{ ...(await asset(el, el.matches('img') ? 'image' : 'formula')), type: 'image' }];
@@ -102,7 +111,7 @@
       if (depth > 1) fail('组合题嵌套超过支持层级。');
       const q = { id: subject.id, number, typeLabel, score: score.match(/([\d.]+)\s*分/)?.[1] || '', stem: await rich(stem, asset), options: [], parts: [] };
       if (!q.stem.length) fail(`第 ${number} 题题干为空。`);
-      const labels = own(node, 'label.ant-radio-wrapper,label.ant-checkbox-wrapper');
+      const labels = own(node, 'label.ant-radio-wrapper,label.ant-checkbox-wrapper').filter(label => subject.contains(label));
       for (const [i, label] of labels.entries()) {
         const marker = text(label.querySelector('.exam_answer_item_sequence')).replace(/[.．、]$/, '') || String.fromCharCode(65 + i);
         const option = label.querySelector('.xy_rich_text_base') || label;
@@ -110,8 +119,42 @@
       }
       if (q.options.some(option => !option.content.length)) fail(`第 ${number} 题选项内容未完整加载。`);
       if (/单选|多选|不定项|判断|是非/.test(typeLabel) && !children.length && labels.length < 2) fail(`第 ${number} 题选项不完整。`);
-      if (!children.length && !/单选|多选|不定项|判断|是非|填空|简答|问答|名词解释|论述|作文|写作|计算|证明|推导|附件|上传/.test(typeLabel)) fail(`第 ${number} 题的${typeLabel}尚未适配导出。`);
-      if (options.mine && !children.length) {
+      if (!children.length && /匹配/.test(typeLabel)) {
+        if (!subject.matches('.question_match_subject')) fail(`第 ${number} 题匹配题结构未完整加载。`);
+        q.match = { left: [], right: [] };
+        const leftRows = [];
+        for (const [side, selector] of [['left', '.left_item_panel'], ['right', '.right_item_panel']]) {
+          const panels = subject.querySelectorAll(selector);
+          const rows = panels.length === 1 ? [...panels[0].children].filter(el => el.matches('.item')) : [];
+          if (!rows.length) fail(`第 ${number} 题匹配项未完整加载。`);
+          const markers = new Set();
+          for (const row of rows) {
+            const marker = text(row.querySelector('.exam_answer_item_sequence')).replace(/[.．、]$/, '');
+            const contentNode = row.querySelector(side === 'left' ? '.left_content' : '.xy_rich_text_base');
+            if (!marker || markers.has(marker) || !contentNode) fail(`第 ${number} 题匹配项标识缺失、重复或内容不完整。`);
+            markers.add(marker);
+            const content = await rich(contentNode, asset);
+            if (!content.length) fail(`第 ${number} 题匹配项内容未完整加载。`);
+            q.match[side].push({ label: marker, content });
+            if (side === 'left') leftRows.push(row);
+          }
+        }
+        if (options.mine) {
+          const mappings = []; let answered = false;
+          const targets = new Set(q.match.right.map(item => item.label));
+          for (const [i, row] of leftRows.entries()) {
+            const answers = row.querySelectorAll('.left_answer');
+            if (answers.length !== 1) fail(`第 ${number} 题匹配作答区未完整加载。`);
+            const selected = [...answers[0].querySelectorAll('.ant-select-selection__choice__content')].map(choice => text(choice.firstElementChild).match(/^[（(](.+)[）)]$/)?.[1]);
+            if (selected.some(label => !targets.has(label)) || new Set(selected).size !== selected.length) fail(`第 ${number} 题匹配作答与备选项不一致。`);
+            if (selected.length) answered = true;
+            mappings.push(...paragraph(`${q.match.left[i].label} → ${selected.length ? selected.join('、') : '未作答'}`));
+          }
+          q.mine = { source: 'student', status: answered ? 'available' : 'empty', content: answered ? mappings : [] };
+        }
+      }
+      if (!children.length && !/单选|多选|不定项|判断|是非|填空|简答|问答|名词解释|论述|作文|写作|计算|证明|推导|附件|上传|匹配/.test(typeLabel)) fail(`第 ${number} 题的${typeLabel}尚未适配导出。`);
+      if (options.mine && !children.length && !q.match) {
         let content = [];
         if (labels.length) {
           const selected = labels.map((label, i) => { const input = label.querySelector('input'); return (typeof input?.checked === 'boolean' ? input.checked : input?.hasAttribute('checked')) ? q.options[i].label : ''; }).filter(Boolean);

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>作业公式导出验证</title>
+<style>body{font:16px sans-serif;padding:24px;max-width:760px}.katex-mathml{display:none}.katex{white-space:nowrap}#result{white-space:pre-wrap}button{padding:10px}</style>
+<h1>匹配题解析与公式导出验证</h1>
+<div id="analysis"><p>正确匹配如下：</p><span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex"> ["个人信息保护法匹配2021年11月1日", "数据安全法匹配2021年9月1日", "网络安全法匹配2017年6月1日", "密码法匹配2020年1月1日"] </annotation></semantics></math></span><span class="katex-html">["个人信息保护法匹配2021年11月1日", "数据安全法匹配2021年9月1日", "网络安全法匹配2017年6月1日", "密码法匹配2020年1月1日"]</span></span></div>
+<p id="math"><span class="katex">x<sup>2</sup> + 1 = 2</span></p>
+<button id="verify">验证 PDF 和 Word</button><p id="result" role="status">尚未验证</p><div id="files"></div>
+<script src="vendor/html2canvas.min.js"></script><script src="homework-assets.js"></script><script src="homework-page.js"></script><script src="homework-document.js"></script><script src="vendor/pdfmake.min.js"></script><script src="vendor/docx.min.js"></script>
+<script>
+document.getElementById('verify').onclick = async () => {
+  const result = document.getElementById('result'); result.textContent = '正在验证…';
+  try {
+    const capture = XiaoyaHomeworkAssets.create(document);
+    const text = await XiaoyaHomeworkPage.rich(document.getElementById('analysis'), () => { throw Error('纯文本不应转图片'); });
+    const formula = await XiaoyaHomeworkPage.rich(document.getElementById('math'), capture);
+    const model = { title: '信息安全作业导出验证', blocks: [...text, ...formula] };
+    const font = new Uint8Array(await (await fetch('vendor/NotoSansSC-Regular.ttf')).arrayBuffer());
+    let binary = ''; for (let i = 0; i < font.length; i += 8192) binary += String.fromCharCode(...font.subarray(i, i + 8192));
+    pdfMake.addVirtualFileSystem({ 'NotoSC.ttf': btoa(binary) }); pdfMake.fonts = { NotoSC: { normal: 'NotoSC.ttf', bold: 'NotoSC.ttf', italics: 'NotoSC.ttf', bolditalics: 'NotoSC.ttf' } };
+    const pdf = await XiaoyaHomeworkDocument.pdfBlob(model, pdfMake), word = await XiaoyaHomeworkDocument.docxBlob(model, XiaoyaDocx);
+    result.textContent = `验证通过\n文本解析保留完整内容，无重复\n实际公式已转成有效图片\nPDF：${pdf.size} 字节\nWord：${word.size} 字节`;
+    for (const [name, blob] of [['PDF', pdf], ['Word', word]]) { const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `formula-check.${name === 'PDF' ? 'pdf' : 'docx'}`; link.textContent = `下载 ${name}　`; document.getElementById('files').append(link); }
+  } catch (error) { result.textContent = error.stack || error.message; }
+};
+</script></html>

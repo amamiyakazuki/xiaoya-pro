@@ -24,6 +24,23 @@
     render();
   }
   function render() {
+    const progress = state.progress || {}, bar = $('ProgressBar');
+    $('Progress').hidden = !active();
+    bar.hidden = !active();
+    const format = progress.format === 'docx' ? 'Word' : 'PDF';
+    const current = (state.items || []).find(item => item.status === 'reading');
+    const index = current ? state.items.indexOf(current) + 1 : 1;
+    let label = state.phase === 'scanning' ? '正在扫描作业…' : `正在读取作业 ${index} / ${state.items?.length || 1}${current ? `：${current.name}` : ''}`;
+    const valid = Number.isFinite(progress.current) && Number.isFinite(progress.total) && progress.total > 0 && progress.current >= 0 && progress.current <= progress.total;
+    bar.removeAttribute('value');
+    if (state.phase === 'generating') {
+      label = { loading: '正在加载文档组件与中文字体…', composing: '正在整理题目、答案与解析…', rendering: `正在生成 ${format}${valid ? `（${Math.min(progress.current + 1, progress.total)} / ${progress.total} 个文件）` : ''}…`, downloading: `正在保存 ${format}…` }[progress.stage] || '正在生成文件…';
+      if (progress.stage === 'downloading' && valid) {
+        const percent = Math.floor(progress.current / progress.total * 100);
+        label = `正在保存 ${format}：${percent}%`; bar.setAttribute('value', String(percent));
+      }
+    } else if (state.phase === 'reading' && progress.stage === 'reading' && valid) label += ` · 已读取 ${progress.current} / ${progress.total} 题`;
+    $('ProgressText').textContent = label;
     const list = $('List'); list.replaceChildren();
     for (const task of state.tasks || []) {
       const input = element('input'); input.type = 'checkbox'; input.className = 'resource-check'; input.checked = selected.has(task.id); input.disabled = active(); input.setAttribute('aria-label', task.name);
@@ -34,6 +51,10 @@
       const meta = element('small', (task.chapters || []).join(' / ') || '课程作业');
       const status = element('span', task.finished ? '已提交' : task.end && task.end <= Date.now() ? '已截止' : '未提交'); status.className = `homework-task-status ${task.finished ? 'complete' : 'pending'}`;
       info.append(element('strong', task.name), meta);
+      const result = state.items?.find(item => item.id === task.id);
+      if (result?.status === 'failed') {
+        const failure = element('small', `读取失败：${result.error || '请重试失败项。'}`); failure.className = 'homework-task-error'; info.append(failure);
+      }
       list.append(globalThis.XiaoyaPanelItems.row({ tag: 'div', className: 'homework-task', checkbox: input, content: [icon, info, status], url: task.url,
         onError: error => { $('Error').textContent = error.message; $('Error').hidden = false; } }));
     }
@@ -58,7 +79,8 @@
     $('Retry').hidden = active() || !state.items?.some(item => item.status === 'failed'); $('Retry').disabled = busy;
     $('Resume').hidden = active() || state.phase !== 'paused' || !incomplete.length; $('Resume').disabled = busy;
     $('Partial').hidden = active() || !complete.length || !incomplete.length; $('Partial').disabled = busy;
-    $('Status').textContent = state.phase === 'listed' ? '' : `${state.reason || '在小雅打开一门课程，点击“扫描当前课程”。'}${state.items?.length ? `\n已完整读取 ${complete.length} 份，共 ${complete.reduce((n, item) => n + (item.questionCount || 0), 0)} 题；失败或未完成 ${incomplete.length} 份。` : ''}`;
+    const reason = !$('Error').hidden && $('Error').textContent === state.reason ? '' : state.reason;
+    $('Status').textContent = state.phase === 'listed' ? '' : `${reason || (state.items?.length ? '' : '在小雅打开一门课程，点击“扫描当前课程”。')}${state.items?.length ? `\n已完整读取 ${complete.length} 份，共 ${complete.reduce((n, item) => n + (item.questionCount || 0), 0)} 题；失败或未完成 ${incomplete.length} 份。` : ''}`;
     $('Status').hidden = !$('Status').textContent;
     $('Results').replaceChildren();
     const labels = { waiting: '等待', reading: '读取中', complete: '已完整读取', failed: '失败' };

@@ -1,6 +1,42 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const H = require('../extension/homework-worker.js');
+
+test('download rereads old snapshots containing empty formula images instead of repeating generation failure', async () => {
+  const f = fixture(); await f.manager.scan('11'); await f.manager.start(['11:1'], {}); await f.manager.drain();
+  for (const image of [{ image: 'data:,', width: 1131, height: 23 }, { image: 'data:image/png;base64,AA==', width: 0, height: 23 }]) {
+    const key = `${f.value().batchId}:11:1`;
+    await f.db.put(key, { questionCount: 1, questions: [{ analysis: { content: [{ type: 'paragraph', runs: [image] }] } }] });
+    const before = f.reads(); await f.manager.download(['11:1'], {}); await f.manager.drain();
+    assert.equal(f.reads(), before + 1); assert.equal(f.value().phase, 'done');
+  }
+});
+
+test('export progress follows real stages and rejects callbacks after stopping', async () => {
+  let late, finish;
+  const history = [];
+  const f = fixture({ onSave: state => history.push(state),
+    read: async (task, options, signal, progress) => {
+      await progress({ stage: 'reading', current: 10, total: 10 });
+      return { task, questions: [], questionCount: 10 };
+    },
+    generate: async (token, signal, progress) => {
+      late = progress;
+      await progress({ stage: 'rendering', format: 'pdf', current: 0, total: 1 });
+      await progress({ stage: 'downloading', format: 'pdf', current: 50, total: 100 });
+      await new Promise(resolve => { finish = resolve; }); return [];
+    }
+  });
+  await f.manager.scan('11'); await f.manager.download(['11:1'], {});
+  for (let i = 0; i < 50 && !finish; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await f.manager.get()).progress.stage, 'downloading');
+  assert.ok(history.some(state => state.progress?.stage === 'reading' && state.progress.current === 10));
+  await late({ stage: 'evil', current: Infinity, total: -1 });
+  assert.equal((await f.manager.get()).progress.stage, 'downloading');
+  await f.manager.stop();
+  await late({ stage: 'downloading', current: 100, total: 100 }); finish(); await f.manager.drain();
+  assert.equal((await f.manager.get()).phase, 'paused'); assert.equal((await f.manager.get()).progress, undefined);
+});
 function fixture(overrides = {}) {
   let value, account = 'a', writes = 0, reading = 0;
   const stored = new Map();

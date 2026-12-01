@@ -41,3 +41,20 @@ test('unreadable images and hidden formulas fail instead of being silently omitt
   }
   const f = fixture({ zero: true }); await assert.rejects(f.read(f.formula, 'formula'), /公式/);
 });
+
+test('inline KaTeX rasterization uses explicit bounds instead of accepting an empty canvas', async () => {
+  const f = fixture();
+  f.formula.getBoundingClientRect = () => ({ width: 1130.65, height: 22.67 });
+  f.context.html2canvas = async (element, options) => ({ toDataURL: () => options.width === 1131 && options.height === 23 ? 'data:image/png;base64,AA==' : 'data:,' });
+  const result = await f.read(f.formula, 'formula');
+  assert.match(result.image, /^data:image\/png;base64,/);
+  assert.equal(result.width, 1131); assert.equal(result.height, 23);
+});
+
+test('empty or invalid raster output fails while reading, before a paper is marked complete', async () => {
+  for (const data of ['data:,', 'data:image/png;base64,', 'not an image']) {
+    const f = fixture({ data });
+    await assert.rejects(f.read(f.formula, 'formula'), /公式.*生成.*重试/);
+    await assert.rejects(f.read(f.image, 'image'), /图片.*生成.*重试/);
+  }
+});

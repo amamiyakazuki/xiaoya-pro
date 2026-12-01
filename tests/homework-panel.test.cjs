@@ -29,6 +29,27 @@ function fixture() {
   return { document, Event, state, calls, config, navigation, view, fail: (message = '请先登录') => { fail = message || true; }, failNavigation: () => { navigationError = true; }, flush, async poll() { await (poll || lastPoll)?.(); await flush(); }, async click(key) { document.getElementById('homework' + key).click(); await flush(); }, async check(key, checked = true) { const input = document.getElementById('homework' + key); input.checked = checked; input.dispatchEvent(new Event('change')); await flush(); } };
 }
 
+test('compact dock shows stage, real counts and indeterminate rendering progress', async () => {
+  const f = fixture(); await f.click('ExportOpen');
+  const area = f.document.getElementById('homeworkProgress');
+  assert.ok(area); assert.equal(area.hidden, true);
+  f.state.phase = 'generating'; f.state.progress = { stage: 'rendering', format: 'pdf', current: 0, total: 2 };
+  await f.poll(); assert.equal(area.hidden, false);
+  assert.match(area.textContent, /生成 PDF.*1.*2/);
+  const bar = f.document.getElementById('homeworkProgressBar');
+  assert.equal(bar.hasAttribute('value'), false);
+  f.state.progress = { stage: 'downloading', format: 'pdf', current: 25, total: 100 };
+  await f.poll(); assert.match(area.textContent, /保存 PDF.*25%/); assert.equal(bar.getAttribute('value'), '25');
+  f.state.phase = 'done'; await f.poll(); assert.equal(area.hidden, true);
+  assert.equal(bar.hidden, true);
+  f.state.phase = 'reading'; f.state.progress = { stage: 'reading', current: 10, total: 10 };
+  f.state.items = [{ id: '11:1', status: 'failed' }, { id: '11:2', name: '作业2', status: 'reading' }];
+  await f.poll(); assert.match(area.textContent, /已读取 10 \/ 10 题/);
+  assert.match(area.textContent, /读取作业 2 \/ 2/);
+  f.state.phase = 'generating'; f.state.progress = { stage: 'downloading', current: -1, total: 0 };
+  await f.poll(); assert.equal(bar.hasAttribute('value'), false);
+});
+
 test('homework download is one action with no separate reading or generation button', async () => {
   const f = fixture(); await f.click('ExportOpen');
   assert.equal(Boolean(f.document.getElementById('homeworkRead')), false);
@@ -148,6 +169,18 @@ test('listed homework hides the redundant scan notice while progress and errors 
   assert.match(status.textContent, /正在读取：作业1/); assert.equal(status.hidden, false);
   f.state.phase = 'paused'; f.state.reason = '读取中断，请重试'; await f.poll();
   assert.match(status.textContent, /读取中断/); assert.equal(status.hidden, false);
+});
+
+test('failed export reasons appear on the corresponding task row and clear when retry succeeds', async () => {
+  const f = fixture();
+  f.state.phase = 'ready'; f.state.items = [{ id: '11:1', name: '作业1', status: 'failed', error: '第 5 题的匹配项加载失败。' }];
+  await f.click('ExportOpen');
+  assert.match(f.document.querySelectorAll('.homework-task')[0].textContent, /读取失败：第 5 题的匹配项加载失败/);
+  assert.doesNotMatch(f.document.querySelectorAll('.homework-task')[1].textContent, /读取失败/);
+  delete f.state.items[0].error; await f.poll();
+  assert.match(f.document.querySelector('.homework-task').textContent, /读取失败：请重试失败项/);
+  f.state.items[0].status = 'reading'; delete f.state.items[0].error; await f.poll();
+  assert.doesNotMatch(f.document.querySelector('.homework-task').textContent, /读取失败/);
 });
 
 test('restored exports preserve options and allow retry, resume and fresh scans', async () => {

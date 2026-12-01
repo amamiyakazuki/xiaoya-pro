@@ -6,6 +6,39 @@ const path = require('node:path');
 const { orderedTasks } = require('../extension/homework-service.js');
 const task = { id: '11:31', courseId: '11', nodeId: '21', taskId: '31', courseName: '课程', name: '作业', typeCode: 2, url: 'https://whut.ai-augmented.com/app/jx-web/mycourse/11/resource/_/21' };
 const rows = [{ id: '20', parent_id: '1', name: '第二章' }, { id: '21', parent_id: '20', name: '章节作业', task_id: '31' }];
+
+test('render progress requires the current offscreen sender and render identity', async () => {
+  const f = fixture(), updates = [];
+  const sender = { id: 'pro', url: 'chrome-extension://pro/resource-offscreen.html' };
+  const message = { type: 'homework-render:progress', key: 'b1', renderId: 'r1', progress: { stage: 'rendering', format: 'pdf', current: 0, total: 1 } };
+  await f.service.progress(message, sender); assert.equal(updates.length, 0);
+  const send = f.chrome.runtime.sendMessage;
+  f.chrome.runtime.sendMessage = async value => {
+    if (value.type === 'homework-render:build') {
+      for (const invalid of [{ ...sender, tab: { id: 2 } }, { ...sender, id: 'other' }, f.panel]) await f.service.progress(message, invalid);
+      await f.service.progress({ ...message, renderId: 'old' }, sender);
+      await f.service.progress({ ...message, key: 'old' }, sender);
+      await f.service.progress({ ...message, progress: { stage: 'downloading' } }, sender);
+      assert.equal(updates.length, 0);
+      await f.service.progress(message, sender);
+    }
+    return send(value);
+  };
+  await f.env.generate({ key: 'b1', renderId: 'r1', courseName: '课程', options: { format: 'pdf' } }, new AbortController().signal, async progress => updates.push(progress));
+  assert.deepEqual(updates.map(value => value.stage), ['rendering', 'downloading']);
+  await f.service.progress(message, sender); assert.equal(updates.length, 2);
+});
+
+test('reader reports page counts and downloader reports actual received bytes', async () => {
+  const f = fixture(), reading = [], downloading = [];
+  await f.env.read(task, {}, new AbortController().signal, async value => reading.push(value));
+  assert.deepEqual(reading.map(value => value.stage), ['opening', 'reading', 'reading']);
+  assert.equal(reading.at(-1).current, 1); assert.equal(reading.at(-1).total, 1);
+  let searched = 0;
+  f.chrome.downloads.search = async () => ++searched === 1 ? [{ state: 'in_progress', bytesReceived: 25, totalBytes: 100 }] : [{ state: 'complete' }];
+  await f.env.generate({ key: 'batch', courseName: '课程', options: {} }, new AbortController().signal, async value => downloading.push(value));
+  assert.deepEqual(downloading.map(value => [value.stage, value.current, value.total]), [['downloading', undefined, undefined], ['downloading', 25, 100]]);
+});
 test('course ordering joins string IDs and rejects missing or ambiguous tasks', () => {
   assert.deepEqual(orderedTasks(rows, [task], '11')[0].chapters, ['第二章']);
   assert.throws(() => orderedTasks(rows, [task, task], '11'), /多份/);

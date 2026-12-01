@@ -38,7 +38,7 @@
   }
   function createService({ chrome, store, assertIdle, ensureOffscreen }) {
     const db = root.XiaoyaHomeworkDB.createDB();
-    let ownedTab = null, childTabs = new Set(), entryPending = false, renderingKey;
+    let ownedTab = null, childTabs = new Set(), entryPending = false, renderingKey, renderProgress;
     chrome.tabs.onCreated?.addListener(tab => { if (entryPending && tab.openerTabId === ownedTab) childTabs.add(tab.id); });
     const panel = sender => sender.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL('sidepanel.html');
     async function cleanup() {
@@ -82,8 +82,9 @@
           return { courseName, tasks: orderedTasks(result.rows, tasks, courseId).map(task => ({ ...task, courseName })) };
         } finally { await cleanup(); }
       },
-      async read(task, options, signal) {
+      async read(task, options, signal, progress = async () => {}) {
         try {
+          await progress({ stage: 'opening' });
           const tab = await chrome.tabs.create({ url: task.url, active: false }); ownedTab = tab.id;
           await waitTab(ownedTab, signal);
           let opened = false;
@@ -127,6 +128,7 @@
           }, [options]);
           const pages = []; let previousKey = '';
           for (let page = 0; page < 200; page++) {
+            await progress({ stage: 'reading' });
             let result;
             for (let i = 0; i < 8; i++) {
               await check(signal);
@@ -146,6 +148,7 @@
               await pause(750);
             }
             pages.push(result.paper);
+            await progress({ stage: 'reading', current: pages.reduce((n, paper) => n + paper.questions.length, 0), total: result.paper.questionCount });
             if (!result.paper.hasNext) break;
             if (page === 199) throw Error('作业分页数量过多，无法完整导出。');
             const advanced = await execute(ownedTab, () => { const next = document.querySelector('#survey_page .ant-pagination-next:not(.ant-pagination-disabled):not([aria-disabled="true"]) button:not([disabled])'); if (!next) return false; next.click(); return true; });
@@ -155,16 +158,18 @@
           return root.XiaoyaHomeworkPage.mergePages(pages);
         } finally { await cleanup(); }
       },
-      async generate(token, signal) {
+      async generate(token, signal, progress = async () => {}) {
         await ensureOffscreen(); await check(signal);
         renderingKey = token.key;
+        renderProgress = { key: token.key, renderId: token.renderId, report: progress };
         try {
-          const response = await chrome.runtime.sendMessage({ type: 'homework-render:build', key: token.key, options: token.options });
+          const response = await chrome.runtime.sendMessage({ type: 'homework-render:build', key: token.key, renderId: token.renderId, options: token.options });
           if (!response?.ok) throw Error(response?.error || '作业文档生成失败。');
           const downloads = [];
           const receiptKey = token.receiptKey || token.key + ':downloads';
           const receipts = (await db.get(receiptKey)) || {};
           for (const file of response.files) {
+            await progress({ stage: 'downloading', format: file.format });
             await check(signal);
             if (token.account && token.account !== await store.currentAccount()) throw Error('当前账号与导出批次不一致，已停止下载。');
             const name = root.XiaoyaResources.safeSegment(token.courseName);
@@ -186,16 +191,22 @@
               const [info] = await chrome.downloads.search({ id });
               if (!info || info.state === 'interrupted') throw Error(`文件下载失败${info?.error ? `：${info.error}` : ''}。`);
               if (info.state === 'complete') { downloads.push({ format: file.format, downloadId: id }); break; }
+              await progress({ stage: 'downloading', format: file.format, current: info.bytesReceived, total: info.totalBytes });
               if (i === 239) { await chrome.downloads.cancel(id).catch(() => {}); throw Error('文件下载未完成，请查看浏览器下载记录。'); }
               await pause(500);
             }
           }
           return downloads;
-        } finally { renderingKey = null; await chrome.runtime.sendMessage({ type: 'homework-render:release', key: token.key }).catch(() => {}); }
+        } finally { renderingKey = null; renderProgress = null; await chrome.runtime.sendMessage({ type: 'homework-render:release', key: token.key }).catch(() => {}); }
       }
     });
     const ready = manager.recover(); ready.catch(() => {});
     return { isActive: () => manager.isActive(), expire: () => ready.then(() => manager.expire()),
+      async progress(message, sender) {
+        if (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL('resource-offscreen.html')) return;
+        if (!renderProgress || message.key !== renderProgress.key || message.renderId !== renderProgress.renderId || !['loading', 'composing', 'rendering'].includes(message.progress?.stage)) return;
+        await renderProgress.report(message.progress);
+      },
       async handle(message, sender) {
         if (!panel(sender)) throw Error('作业导出只能从 Pro 侧栏发起。'); await ready;
         const action = message.type.slice('homework-export:'.length);

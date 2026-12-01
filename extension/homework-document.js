@@ -28,10 +28,17 @@
       const number = prefix ? `${prefix}（${q.number}）` : q.number;
       target.push(p(`${number}. ${q.typeLabel}${q.score ? `（${q.score} 分）` : ''}`, { bold: true, keepNext: true }));
       target.push(...q.stem);
-      for (const option of q.options) {
-        const [first, ...rest] = option.content;
-        if (first?.type === 'paragraph') target.push({ ...first, runs: [{ text: `${option.label}. ` }, ...first.runs] }, ...rest);
-        else target.push(p(`${option.label}.`, { keepNext: true }), ...option.content);
+      function optionBlocks(options) {
+        for (const option of options) {
+          const [first, ...rest] = option.content;
+          if (first?.type === 'paragraph') target.push({ ...first, runs: [{ text: `${option.label}. ` }, ...first.runs] }, ...rest);
+          else target.push(p(`${option.label}.`, { keepNext: true }), ...option.content);
+        }
+      }
+      optionBlocks(q.options);
+      if (q.match) {
+        target.push(p('左侧匹配项', { bold: true, keepNext: true })); optionBlocks(q.match.left);
+        target.push(p('右侧备选项', { bold: true, keepNext: true })); optionBlocks(q.match.right);
       }
       if (q.parts?.length) for (const part of q.parts) question(part, target, number);
       else if (options.layout === 'inline') fields(q, target);

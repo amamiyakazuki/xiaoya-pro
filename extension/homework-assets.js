@@ -40,10 +40,13 @@
         if (element.matches('canvas')) canvas = element;
         else {
           if (!root.html2canvas) throw Error('公式渲染模块不可用。');
-          canvas = await root.html2canvas(element, { scale: 3, backgroundColor: '#ffffff', logging: false, useCORS: true });
+          // Inline formula spans can acquire zero bounds in html2canvas's clone.
+          // Preserve the dimensions measured on the visible, original page.
+          canvas = await root.html2canvas(element, { width, height, scale: 3, backgroundColor: '#ffffff', logging: false, useCORS: true });
         }
       }
       const image = canvas.toDataURL('image/png');
+      if (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) throw Error(`${kind === 'image' ? '图片' : '公式'}未能生成有效图像，请展开作业后重试。`);
       total += image.length;
       if (image.length > 16 * 1024 * 1024 || total > 32 * 1024 * 1024) throw Error('作业图片总量过大，请减少导出的内容。');
       const result = { image, width: kind === 'image' ? Math.min(width, 630) : width, height: kind === 'image' ? height * Math.min(1, 630 / width) : height };
