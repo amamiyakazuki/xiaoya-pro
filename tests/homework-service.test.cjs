@@ -78,6 +78,7 @@ test('homework scans resolve course only from the selected tab and use a scoped 
   assert.equal(f.calls.find(call => call.command === 'scan').args[0], '11');
   f.store.load = async () => { throw Error('禁止扫描所有课程'); };
   f.store.loadCourse = async courseId => { assert.equal(courseId, '11'); return { status: 'ok', tasks: [task], failures: [] }; };
+  assert.equal(f.calls.find(call => call.command === 'scan').args[1], 90, 'the scan runs in the tab the student has open');
   assert.equal((await f.env.scan('11')).tasks.length, 1);
   for (const url of ['https://example.com/app/jx-web/mycourse/11/resource', 'https://whut.ai-augmented.com/app/jx-web/mycourse', 'https://whut.ai-augmented.com/app/jx-web/mycourse/11/resourceevil']) {
     f.tabs.get(90).url = url;
@@ -93,6 +94,8 @@ test('homework scans reject incomplete course data and support a course with no 
     assert.equal(f.tabs.size, 0);
   }
   f.store.loadCourse = async () => ({ status: 'ok', tasks: [], failures: [] });
+  await assert.rejects(f.env.scan('11'), /课程内容页/, 'without an open course page the scan asks for one instead of opening a tab');
+  f.tabs.set(90, { id: 90, url: task.url });
   const result = await f.env.scan('11'); assert.equal(result.tasks.length, 0);
   assert.equal(result.courseName, '当前课程');
 });
@@ -103,7 +106,9 @@ function fixture(options = {}) {
   const chrome = {
     runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, async sendMessage(message) { calls.push(message); return { ok: true, title: '课程－第二章作业－复习资料', files: options.files || [{ format: 'docx', url: 'blob:file' }] }; } },
     storage: { local: { async get() { return {}; }, async set() {} } },
-    tabs: { onCreated: { addListener() {} }, async create(data) { const tab = { ...data, id: ++created, status: 'complete' }; tabs.set(tab.id, tab); return tab; }, async get(id) { const tab = tabs.get(id); if (!tab) throw Error('closed'); return tab; }, async remove(id) { calls.push({ removed: id }); tabs.delete(id); } },
+    tabs: { onCreated: { addListener() {} }, async create(data) { const tab = { ...data, id: ++created, status: 'complete' }; tabs.set(tab.id, tab); return tab; }, async get(id) { const tab = tabs.get(id); if (!tab) throw Error('closed'); return tab; }, async remove(id) { calls.push({ removed: id }); tabs.delete(id); },
+      async update(id, data) { const tab = tabs.get(id); if (!tab) throw Error('closed'); calls.push({ updated: id, ...data }); return Object.assign(tab, data, { status: 'complete' }); },
+      async query({ url }) { return [...tabs.values()].filter(tab => tab.url?.startsWith(url.replace(/\*$/, ''))); } },
     scripting: { async executeScript(value) {
       calls.push(value);
       if (value.files) return [];
@@ -133,11 +138,21 @@ test('service validates panel senders and exposes current-course scans and batch
   await assert.rejects(f.service.handle({ type: 'homework-export:courses' }, f.panel), /未知/);
   await assert.rejects(f.service.handle({ type: 'homework-export:evil' }, f.panel), /未知/);
 });
-test('scanner and reader own temporary tabs and close them without touching user pages', async () => {
-  const f = fixture();
-  const found = await f.env.scan('11'); assert.equal(found.tasks.length, 1); assert.equal(f.tabs.size, 0);
-  const result = await f.env.read(task, { answer: true }, new AbortController().signal);
-  assert.equal(result.questionCount, 1); assert.equal(f.tabs.size, 0);
+test('scans run in the open course page and one reading tab is reused for the whole batch', async () => {
+  const f = fixture(), signal = new AbortController().signal;
+  f.tabs.set(90, { id: 90, url: task.url });
+  const found = await f.env.scan('11', signal, 90); assert.equal(found.tasks.length, 1);
+  assert.equal(f.calls.find(call => call.world === 'MAIN').target.tabId, 90);
+  assert.deepEqual([...f.tabs.keys()], [90], 'scanning opens no extra tab');
+  assert.equal((await f.env.read(task, { answer: true }, signal)).questionCount, 1);
+  const reader = [...f.tabs.keys()].find(id => id !== 90);
+  assert.ok(reader, 'reading uses a background tab'); assert.equal(f.tabs.get(reader).active, false);
+  await f.env.read(task, { answer: true }, signal);
+  assert.equal(f.tabs.size, 2, 'the next assignment reuses the same reading tab');
+  assert.ok(f.calls.some(call => call.updated === reader && call.url === task.url));
+  await f.env.release();
+  assert.deepEqual([...f.tabs.keys()], [90], 'only the reading tab is closed');
+  assert.equal(f.calls.some(call => call.removed === 90 || call.updated === 90), false);
   assert.equal(f.calls.some(call => /submit|begin/.test(call.action || '')), false);
 });
 test('reader blocks manual-start tasks and propagates extraction failure', async () => {

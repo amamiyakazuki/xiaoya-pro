@@ -17,20 +17,21 @@
           <button class="brief" id="brief" aria-expanded="false" aria-controls="weekwrap" aria-describedby="briefTip"></button>
           <div class="brief-tip" id="briefTip" role="tooltip" hidden></div>
         </div>
+        <div class="tool-switch" id="toolSwitch" role="tablist" aria-label="课程工具"><button type="button" role="tab" data-tool="resource" aria-selected="false" aria-controls="resourceControls">课程资源</button><button type="button" role="tab" data-tool="homework" aria-selected="false" aria-controls="homeworkExportView">作业导出</button></div>
         <span class="sr-only" id="sync" aria-live="polite"></span>
       </div>
       <button class="icon" id="searchBtn" aria-label="搜索" title="搜索" aria-expanded="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg></button>
       <button class="icon" id="refresh" aria-label="刷新任务" title="刷新"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2v3h-3"/></svg></button>
+      <button class="icon" id="toolsBtn" aria-label="课程工具" title="课程工具" aria-expanded="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="12" height="8.5" rx="1.5"/><path d="M5.5 5V3.5h5V5M2 8.5h12"/></svg></button>
       <button class="icon" id="gear" aria-label="打开设置" title="设置"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6"/><circle cx="10" cy="4.5" r="1.8"/><circle cx="6" cy="11.5" r="1.8"/></svg></button>
     </header>
 
     <div class="weekwrap" id="weekwrap"><section class="week" id="week" aria-label="未来 7 天"></section></div>
-    <div class="resource-entry homework-entry"><button id="homeworkExportOpen" type="button" aria-expanded="false" aria-controls="homeworkExportView"><svg id="homeworkEntryIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 2H3v12h10V6L9 2ZM9 2v4h4M5 9h6M5 11h4"/></svg><span id="homeworkEntryLabel">作业导出</span><small id="homeworkEntryHint" class="homework-entry-hint">导出线上作业</small></button></div>
 
     <section id="homeworkExportView" class="homework-view" aria-labelledby="homeworkExportTitle" hidden>
       <h2 id="homeworkExportTitle" class="sr-only">作业导出</h2>
       <div id="homeworkControls" class="resource-controls">
-        <div class="resource-heading"><strong id="homeworkCourse">当前课程</strong><button id="homeworkScan" type="button">扫描当前课程</button></div>
+        <div class="resource-heading"><strong id="homeworkCourse">当前课程</strong></div>
         <div class="listbar resource-listbar homework-list-head"><label><input id="homeworkAll" class="resource-check" type="checkbox">全选</label><span id="homeworkCount" class="list-count">尚未读取作业列表</span></div>
       </div>
       <div class="homework-body scroller" id="homeworkScroller">
@@ -45,10 +46,9 @@
         <div class="homework-settings-reset"><button id="homeworkClear" class="dock-soft" type="button" title="清空本次作业列表、勾选和已读取内容，已下载的 Word 文件会保留。">重置本次导出</button></div></details></section></div>
     </section>
 
-    <div class="resource-entry"><button id="resourceDownload" type="button" aria-expanded="false" aria-controls="resourceControls resourceScroller resourceDock"><svg id="resourceEntryIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13h12V5H8L6 3H2z"/></svg><span id="resourceEntryLabel">课程资源</span><small id="resourceEntryHint">查看课件、文档和视频</small><span id="resourceEntryChevron" aria-hidden="true">›</span></button><p id="resourceStatus" role="status" aria-live="polite" hidden></p></div>
 
     <section id="resourceControls" class="resource-controls" aria-label="资源筛选" hidden>
-      <div class="resource-heading"><strong id="resourceCourse">当前课程</strong><button id="resourceScan" type="button">扫描当前课程</button></div>
+      <div class="resource-heading"><strong id="resourceCourse">当前课程</strong></div>
       <div id="resourceFilters" class="chips" aria-label="文件类型"></div>
       <div class="listbar resource-listbar">
         <button id="resourceSelectAll" class="select-all" type="button" role="checkbox" aria-checked="false"><i aria-hidden="true"></i><span>全选</span></button>
@@ -57,7 +57,7 @@
       </div>
     </section>
     <div id="resourceScroller" class="scroller" hidden>
-      <p id="resourceReason" class="resource-reason" role="status" aria-live="polite"></p>
+      <p id="resourceReason" class="resource-reason" role="status" aria-live="polite"></p><p id="resourceStatus" role="alert" hidden></p>
       <div id="resourceList" class="list" aria-label="课程资源"></div>
       <p class="resource-destination">保存到浏览器下载目录：小雅课程 / 课程 / 章节</p>
     </div>
@@ -204,6 +204,7 @@
   <script src="resources.js"></script>
   <script src="panel-resources.js"></script>
   <script src="homework-panel.js"></script>
+  <script src="panel-tools.js"></script>
   <script src="panel-answer.js"></script>
   <script src="panel-queue.js"></script>
   <script src="panel-select.js"></script>

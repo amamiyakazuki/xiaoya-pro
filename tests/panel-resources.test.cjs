@@ -41,7 +41,14 @@ function fixture({ empty = false } = {}) {
   vm.runInContext(fs.readFileSync(script, 'utf8'), context, { filename: script });
   async function settle() { for (let i = 0; i < 60; i++) await Promise.resolve(); }
   return { document, calls, navigation, config, state, settle,
-    async click(selector) { const node = document.querySelector(selector); assert.ok(node, selector); if (!node.disabled) node.dispatchEvent(new Event('click', { bubbles: true })); await settle(); },
+    api: () => context.XiaoyaResourcePanel,
+    async click(selector) {
+      const api = context.XiaoyaResourcePanel;
+      // 入口和手动扫描已移到顶栏“课程工具”，测试直接调用面板接口。
+      if (selector === '#resourceDownload') { if (api.isOpen()) api.close(); else void api.open(); await settle(); return; }
+      if (selector === '#resourceScan') { void api.rescan(); await settle(); return; }
+      const node = document.querySelector(selector); assert.ok(node, selector); if (!node.disabled) node.dispatchEvent(new Event('click', { bubbles: true })); await settle();
+    },
     async check(selector) { const node = document.querySelector(selector); node.checked = !node.checked; node.dispatchEvent(new Event('change', { bubbles: true })); await settle(); },
     timers,
     async fireTimers() { const pending = [...timers.values()]; timers.clear(); pending.forEach(fn => fn()); await settle(); },
@@ -165,7 +172,7 @@ test('sidebar polls active downloads and stops polling when returning to tasks',
   await f.click('#resourceDownload');
   const count = f.calls.length; await f.fireTimers();
   assert.equal(f.calls.length, count);
-  assert.equal(f.document.querySelector('#resourceEntryChevron').hidden, false);
+  assert.equal(f.api().isOpen(), false);
 });
 
 test('resource content opens the matching platform page while its checkbox only selects the file', async () => {
@@ -203,21 +210,19 @@ test('each resource kind uses its own course and node URL without triggering dow
 
 test('resource entry switches the existing side panel list without opening a resource tab', async () => {
   const f = fixture();
-  assert.equal(f.document.querySelector('#resourceEntryLabel').textContent, '课程资源');
-  assert.equal(f.document.querySelector('#resourceEntryHint').textContent, '查看课件、文档和视频');
+  assert.equal(f.document.querySelector('#resourceDownload'), null, 'the entry lives in the header course tools');
+  assert.equal(f.document.querySelector('#resourceScan'), null, 'scanning is automatic; manual rescans use the header refresh');
   f.document.getElementById('list').innerHTML = '<article>原有任务</article>';
   await f.click('#resourceDownload');
   assert.equal(f.calls[0].type, 'resource-get');
   assert.equal(f.calls.some(call => call.type === 'resource-open'), false);
   assert.equal(f.document.querySelector('.panel').classList.contains('resource-mode'), true);
-  assert.equal(f.document.querySelector('#resourceDownload').getAttribute('aria-expanded'), 'true');
+  assert.equal(f.api().isOpen(), true);
   assert.equal(f.document.querySelector('#resourceList').closest('.scroller').id, 'resourceScroller');
   assert.equal(f.document.querySelectorAll('#resourceList .card').length, 2);
   assert.equal(f.document.querySelector('#resourceCourse').textContent, '编译原理');
   await f.click('#resourceDownload');
   assert.equal(f.document.querySelector('.panel').classList.contains('resource-mode'), false);
-  assert.equal(f.document.querySelector('#resourceEntryLabel').textContent, '课程资源');
-  assert.equal(f.document.querySelector('#resourceEntryHint').textContent, '查看课件、文档和视频');
   assert.equal(f.document.querySelector('#list').textContent, '原有任务');
   await f.click('#resourceDownload');
   assert.equal(f.document.querySelectorAll('#resourceList .row').length, 3);
@@ -251,7 +256,8 @@ test('sidebar download controls show progress, errors and recovery while task vi
   await f.check('#resourceList .row .resource-check'); await f.click('#resourceStart');
   assert.equal(f.calls.at(-1).type, 'resource-start');
   assert.equal(f.document.querySelector('#resourceStart').hidden, true);
-  assert.equal(f.document.querySelector('#resourceScan').disabled, true);
+  const before = f.calls.length; await f.click('#resourceScan');
+  assert.equal(f.calls.length, before, 'no rescans while downloading');
   f.state.items = [
     { id: 'ppt', status: 'downloading', totalBytes: 2097152, receivedBytes: 1048576, preview: true },
     { id: 'video', status: 'failed', error: '网络中断' }, { id: 'pdf', status: 'complete' }
@@ -272,7 +278,7 @@ test('sidebar download controls show progress, errors and recovery while task vi
 });
 
 test('empty sidebar scans the active course, rescans the current tab and reports actionable failures', async () => {
-  const f = fixture({ empty: true }); await f.click('#resourceDownload');
+  const f = fixture({ empty: true }); f.config.tabs = [{ id: 9, url: 'https://whut.ai-augmented.com/app/jx-web/mycourse/11/resource' }]; await f.click('#resourceDownload');
   assert.equal(f.calls.at(-1).type, 'resource-scan'); assert.equal(f.calls.at(-1).tabId, 9);
   assert.match(f.document.querySelector('#resourceList').textContent, /没有对应的文件/);
   f.config.tabs = [{ id: 12 }]; await f.click('#resourceScan');
@@ -286,7 +292,7 @@ test('empty sidebar scans the active course, rescans the current tab and reports
   f.config.missing = false;
   await f.update('session'); await f.update('local', null);
   f.state.batchId = 'two'; f.state.phase = 'scanning'; await f.update();
-  assert.equal(f.document.querySelector('#resourceScan').textContent, '正在扫描…');
+  assert.equal(f.api().scanning(), true);
   f.state.phase = 'empty'; await f.update();
   assert.match(f.document.querySelector('#resourceList').textContent, /从一门课程开始/);
 });
@@ -300,13 +306,13 @@ test('opening errors remain in the sidebar and a pending load never blocks retur
   let release;
   f.config.gate = new Promise(resolve => { release = resolve; });
   await f.click('#resourceDownload');
-  assert.equal(f.document.querySelector('#resourceScan').disabled, true);
+  assert.equal(f.api().scanning(), true);
   await f.click('#resourceDownload');
   assert.equal(f.document.querySelector('.panel').classList.contains('resource-mode'), false);
   await f.click('#resourceDownload');
   assert.equal(f.calls.length, 2, '返回后重新进入不会重复发起尚未结束的请求');
   release(); await f.settle();
-  assert.equal(f.document.querySelector('#resourceScan').disabled, false);
+  assert.equal(f.api().scanning(), false);
   f.config.gate = null; f.config.omitState = true;
   await f.click('#resourceScan');
   assert.equal(f.document.querySelector('#resourceStatus').hidden, true);
@@ -329,4 +335,18 @@ test('sidebar handles restored choices, plain resources, chapter fallback IDs an
   f.state.items = [{ id: 'ppt', status: 'downloading', totalBytes: 2048 }];
   await f.update();
   assert.match(f.document.querySelector('#resourceList').textContent, /0 KB \/ 2 KB/);
+});
+
+test('opening course resources follows the active course and keeps unfinished downloads', async () => {
+  const course = id => [{ id: 9, url: `https://whut.ai-augmented.com/app/jx-web/mycourse/${id}/resource` }];
+  const scans = f => f.calls.filter(call => call.type === 'resource-scan').length;
+  const f = fixture(); f.state.courseId = '11'; f.config.tabs = course('11');
+  await f.click('#resourceDownload'); assert.equal(scans(f), 0, 'the listed course keeps its selection');
+  f.config.tabs = course('12'); await f.api().autoScan(); await f.settle();
+  assert.equal(scans(f), 1); assert.equal(f.calls.at(-1).tabId, 9);
+  const pending = fixture(); pending.state.courseId = '11'; pending.state.items = [{ id: 'ppt', status: 'failed' }];
+  pending.config.tabs = course('12'); await pending.click('#resourceDownload');
+  assert.equal(scans(pending), 0, 'unfinished downloads are not replaced');
+  const away = fixture({ empty: true }); away.config.tabs = [{ id: 9, url: 'https://whut.ai-augmented.com/app/jx-web/mycourse' }];
+  await away.click('#resourceDownload'); assert.equal(scans(away), 0, 'pages outside a course do not scan');
 });

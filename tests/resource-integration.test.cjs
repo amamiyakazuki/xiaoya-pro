@@ -74,18 +74,17 @@ test('Pro manifest keeps side panel and grants both observed download hosts', ()
 test('Pro side panel scans, selects and downloads through the real worker without opening a page', async () => {
   const f = fixture();
   const { window } = parseHTML(fs.readFileSync(path.join(extension, 'sidepanel.html'), 'utf8'));
-  const button = window.document.getElementById('resourceDownload');
-  assert.ok(button, '侧栏必须有资源下载入口');
   const sent = [];
   const context = vm.createContext({ document: window.document, setTimeout, clearTimeout,
     ResizeObserver: class { observe() {} },
     XiaoyaResources: require('../extension/resources.js'),
-    chrome: { tabs: { query: async () => [{ id: 1 }] }, storage: { onChanged: { addListener() {} } },
+    chrome: { tabs: { query: async () => [{ id: 1, url: courseUrl }] }, storage: { onChanged: { addListener() {} } },
       runtime: { async sendMessage(value) { sent.push(value); return f.send(value); } } } });
   for (const name of ['task-data', 'panel-model', 'panel-items']) vm.runInContext(fs.readFileSync(path.join(extension, name + '.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(extension, 'panel-resources.js'), 'utf8'), context, { filename: path.join(extension, 'panel-resources.js') });
-  button.click(); await f.flush();
-  assert.deepEqual(sent.map(message => message.type), ['resource-get', 'resource-scan']);
+  const panel = context.XiaoyaResourcePanel;
+  void panel.open(); await f.flush();
+  assert.deepEqual(sent.map(message => message.type), ['resource-get', 'resource-scan'], '打开时自动扫描当前课程');
   assert.equal(window.document.querySelectorAll('#resourceList .row').length, 1);
   assert.equal(f.created.length, 0);
   const input = window.document.querySelector('#resourceList .row input');
@@ -94,13 +93,12 @@ test('Pro side panel scans, selects and downloads through the real worker withou
   window.document.getElementById('resourceStart').click(); await f.flush();
   assert.equal(f.requests.length, 1);
   assert.equal(f.local.xiaoyaDownloads.items[0].status, 'downloading');
-  button.click(); await f.flush();
+  panel.close(); await f.flush();
   assert.equal(f.local.xiaoyaDownloads.phase, 'running', '返回任务列表不会停止下载');
   Object.assign(f.browserDownloads.get(1), { state: 'complete', fileSize: 100, bytesReceived: 100, mime: 'application/vnd.ms-powerpoint' });
   f.changed(); await f.flush();
-  button.click(); await f.flush();
+  void panel.open(); await f.flush();
   assert.match(window.document.getElementById('resourceSummary').textContent, /已下载 1 \/ 1 个/);
-  assert.equal(button.disabled, false);
   assert.equal(f.created.length, 0);
 });
 test('resource commands reject course content scripts and other extension pages', async () => {

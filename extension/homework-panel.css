@@ -1,6 +1,5 @@
 .homework-mode > .controls, .homework-mode > #listbar, .homework-mode > #scroller, .homework-mode > #dock,
-.homework-mode #weekwrap,
-.homework-mode > .resource-entry:not(.homework-entry), .resource-mode > .homework-entry { display: none; }
+.homework-mode #weekwrap { display: none; }
 .homework-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .homework-body > * { flex: none; }
 .homework-view select { font: inherit; color: var(--ink); border: 1px solid rgba(90,125,190,.16); border-radius: 8px; padding: 7px 9px; background: rgba(255,255,255,.75); max-width: 100%; min-height: 32px; }
@@ -47,4 +46,4 @@
 .homework-empty svg { width: 38px; height: 38px; color: #9ab3dc; margin-bottom: 4px; }
 #homeworkStatus { white-space: pre-line; }
 #homeworkError { margin: 10px 4px; color: var(--urgent); font-size: 12px; overflow-wrap: anywhere; }
-@media (max-width: 340px) { .homework-entry-hint { display: none; } .homework-body { padding-inline: 12px; } .homework-task-status { padding-inline: 3px; font-size: 9px; } }
+@media (max-width: 340px) { .homework-body { padding-inline: 12px; } .homework-task-status { padding-inline: 3px; font-size: 9px; } }

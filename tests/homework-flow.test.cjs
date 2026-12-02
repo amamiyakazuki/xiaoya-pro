@@ -57,7 +57,13 @@ function fixture(options = {}) {
         const tab = { ...data, id: ++nextId, status: 'complete' };
         const page = vm.createContext({ document: documentFor(task), URL, setTimeout, clearTimeout, console });
         pages.set(tab.id, { tab, page }); calls.push({ created: tab.id, url: data.url }); return tab;
-      }, async get(id) { if (id === 90) return { id: 90, url: tasks[0].url }; if (!pages.has(id)) throw Error('closed'); return pages.get(id).tab; }, async remove(id) { pages.delete(id); calls.push({ removed: id }); }, async query() { return []; } },
+      }, async get(id) { if (id === 90) return { id: 90, url: tasks[0].url }; if (!pages.has(id)) throw Error('closed'); return pages.get(id).tab; }, async remove(id) { pages.delete(id); calls.push({ removed: id }); }, async query() { return []; },
+      async update(id, data) {
+        const entry = pages.get(id); if (!entry) throw Error('closed');
+        const task = tasks.find(task => task.url === data.url) || tasks[0];
+        entry.tab.url = data.url; entry.page = vm.createContext({ document: documentFor(task), URL, setTimeout, clearTimeout, console });
+        calls.push({ updated: id, url: data.url }); return entry.tab;
+      } },
     scripting: { async executeScript(value) {
       calls.push({ script: value.files || value.func.name, world: value.world });
       if (value.world === 'MAIN') return [{ result: { ok: true, rows: tree } }];
@@ -137,6 +143,8 @@ test('sidepanel messages run real worker/service/page extraction and preserve al
   for (let i = 0; i < 20 && f.local.xiaoyaHomeworkExport.phase === 'reading'; i++) await f.settled();
   const state = await f.send({ type: 'homework-export:get' }); assert.equal(state.state.phase, 'ready'); assert.deepEqual(Array.from(state.state.items, item => item.questionCount), [1, 1]);
   assert.equal(f.pages.size, 0); assert.ok(state.state.items.every(item => item.missingSummary.includes('平台答案')));
+  assert.equal(f.calls.filter(call => call.created).length, 1, 'two assignments share one reading tab');
+  assert.equal(f.calls.filter(call => call.updated).length, 1);
   const generated = await f.send({ type: 'homework-export:generate', options: {}, allowPartial: false });
   assert.equal(generated.state.phase, 'done'); assert.equal(f.downloads.size, 1); assert.equal(f.calls.filter(call => call.url === 'resource-offscreen.html').length, 1);
   assert.equal(f.calls.some(call => call.type?.startsWith('ai:')), false);

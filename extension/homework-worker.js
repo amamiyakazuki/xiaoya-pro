@@ -38,7 +38,8 @@
           return { batchId: state.batchId, generation: state.generation, item, task: state.tasks.find(task => task.id === item.id), options: state.options };
         });
         if (!token) return;
-        if (token.finished) { if (token.automatic) await generate({}, false, token); return; }
+        // 整批读完再关闭读取页，逐份读取共用同一个后台标签页。
+        if (token.finished) { await env.release?.(); if (token.automatic) await generate({}, false, token); return; }
         let paper, error;
         try { paper = await env.read(token.task, token.options, controller.signal, report(token, 'reading')); } catch (caught) { error = caught; }
         await exclusive(async () => {
@@ -63,11 +64,12 @@
     function kick() {
       controller = new AbortController();
       running = work().catch(async error => {
+        await env.release?.();
         await exclusive(async () => { const state = await load(); if (state.phase === 'reading' || state.phase === 'ready' && state.autoDownload) { if (state.phase === 'reading') state.phase = 'paused'; state.reason = errorText(error); for (const item of state.items) if (item.status === 'reading') item.status = 'waiting'; await save(state); } });
-      }).finally(() => { running = null; });
+      }).finally(() => { running = null; void env.release?.(); });
       running.catch(() => {});
     }
-    async function scan(courseId) {
+    async function scan(courseId, tabId) {
       const token = await exclusive(async () => {
         await idle(); if (!/^\d+$/.test(courseId)) throw Error('请选择一门有效课程。');
         const account = await env.account(); await env.db.clear();
@@ -75,7 +77,7 @@
       });
       controller = new AbortController(); scanning = true;
       try {
-        const found = await env.scan(courseId, controller.signal);
+        const found = await env.scan(courseId, controller.signal, tabId);
         return await exclusive(async () => {
           const state = await owned(); if (state.batchId !== token.batchId || state.generation !== token.generation) return state;
           if (found.tasks.some(task => task.typeCode !== 2 || task.courseId !== courseId) || new Set(found.tasks.map(task => task.id)).size !== found.tasks.length) throw Error('作业清单身份异常，请重新扫描。');

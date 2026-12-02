@@ -13,7 +13,7 @@ function fixture() {
   const config = { tabs: [{ id: 9 }] };
   const calls = [], state = { phase: 'listed', batchId: 'b1', courseId: '11', tasks: [{ id: '11:1', name: '<img src=x onerror=alert(1)>', courseId: '11', url: 'https://whut.ai-augmented.com/app/jx-web/mycourse/11/resource/_/21', chapters: ['第二章'], finished: true }, { id: '11:2', name: '作业2', courseId: '11', url: 'https://whut.ai-augmented.com/app/jx-web/mycourse/11/resource/_/22', chapters: [] }], items: [] };
   let poll, lastPoll, fail = false, navigationError = false;
-  const context = vm.createContext({ document, Date, ResizeObserver: class { observe() {} }, setInterval(fn) { poll = lastPoll = fn; return 1; }, clearInterval() { poll = null; }, chrome: { runtime: { async sendMessage(message) {
+  const context = vm.createContext({ document, Date, URL, ResizeObserver: class { observe() {} }, setInterval(fn) { poll = lastPoll = fn; return 1; }, clearInterval() { poll = null; }, chrome: { runtime: { async sendMessage(message) {
     calls.push(message); if (fail) return fail === true ? null : { ok: false, error: fail };
     const action = message.type.split(':')[1];
     if (action === 'download') { state.phase = 'reading'; state.options = message.options; state.items = message.ids.map(id => ({ id, name: id, status: 'waiting' })); }
@@ -21,12 +21,12 @@ function fixture() {
     if (action === 'clear') { state.phase = 'empty'; state.tasks = []; state.items = []; delete state.batchId; }
     return { ok: true, state: structuredClone(state), courses: [{ id: '11', name: '编译原理' }] };
   } } } });
-  for (const name of ['task-data', 'panel-model', 'panel-items']) vm.runInContext(fs.readFileSync(path.join(dir, name + '.js'), 'utf8'), context);
+  for (const name of ['task-data', 'panel-model', 'panel-items', 'resources']) vm.runInContext(fs.readFileSync(path.join(dir, name + '.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(dir, 'homework-panel.js'), 'utf8'), context, { filename: path.join(dir, 'homework-panel.js') });
   const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
   context.chrome.tabs = { async query() { return config.tabs; }, async create(value) { if (navigationError) throw Error('页面打开失败'); navigation.push(value); } };
   context.chrome.storage = { session: { async get() { return {}; } } };
-  return { document, Event, state, calls, config, navigation, view, fail: (message = '请先登录') => { fail = message || true; }, failNavigation: () => { navigationError = true; }, flush, async poll() { await (poll || lastPoll)?.(); await flush(); }, async click(key) { document.getElementById('homework' + key).click(); await flush(); }, async check(key, checked = true) { const input = document.getElementById('homework' + key); input.checked = checked; input.dispatchEvent(new Event('change')); await flush(); } };
+  return { document, Event, state, calls, config, navigation, view, fail: (message = '请先登录') => { fail = message || true; }, failNavigation: () => { navigationError = true; }, flush, async poll() { await (poll || lastPoll)?.(); await flush(); }, async click(key) { const api = context.XiaoyaHomeworkPanel; if (key === 'ExportOpen') await (api.isOpen() ? api.close() : api.open()); else if (key === 'Scan') await api.rescan(); else document.getElementById('homework' + key).click(); await flush(); }, api: () => context.XiaoyaHomeworkPanel, async check(key, checked = true) { const input = document.getElementById('homework' + key); input.checked = checked; input.dispatchEvent(new Event('change')); await flush(); } };
 }
 
 test('compact dock shows stage, real counts and indeterminate rendering progress', async () => {
@@ -66,13 +66,11 @@ test('homework download is one action with no separate reading or generation but
 
 test('homework scan uses the course opened by the student instead of loading all courses', async () => {
   const f = fixture();
-  assert.equal(f.document.getElementById('homeworkEntryLabel').textContent, '作业导出');
-  assert.equal(f.document.getElementById('homeworkEntryHint').textContent, '导出线上作业');
+  assert.equal(f.document.getElementById('homeworkExportOpen'), null, 'the entry lives in the header course tools');
   await f.click('ExportOpen');
   assert.equal(f.calls[0].type, 'homework-export:get');
   assert.equal(f.document.querySelector('select#homeworkCourse'), null);
-  assert.equal(f.document.getElementById('homeworkScan').textContent.trim(), '扫描当前课程');
-  assert.ok(f.document.getElementById('homeworkScan').closest('.resource-heading'));
+  assert.equal(f.document.getElementById('homeworkScan'), null, 'scanning is automatic; manual rescans use the header refresh');
   assert.ok(f.document.getElementById('homeworkAll').closest('.resource-listbar'));
   assert.ok(f.document.getElementById('homeworkDownload').closest('.dock-main'));
   await f.click('Scan');
@@ -88,16 +86,14 @@ test('homework scan uses the course opened by the student instead of loading all
   assert.match(f.document.getElementById('homeworkCount').textContent, /已选 2/);
   assert.equal(f.calls.some(call => call.type === 'homework-export:courses'), false);
   await f.click('ExportOpen');
-  assert.equal(f.document.getElementById('homeworkEntryLabel').textContent, '作业导出');
-  assert.equal(f.document.getElementById('homeworkEntryHint').textContent, '导出线上作业');
+  assert.equal(f.api().isOpen(), false);
 });
 
 test('homework scan shows the selected course, scanning state and an empty-course explanation', async () => {
   const f = fixture(); f.state.courseName = '学生打开的课程'; await f.click('ExportOpen');
   assert.equal(f.document.getElementById('homeworkCourse').textContent, '学生打开的课程');
   f.state.phase = 'scanning'; await f.poll();
-  assert.equal(f.document.getElementById('homeworkScan').textContent, '正在扫描…');
-  assert.equal(f.document.getElementById('homeworkScan').disabled, true);
+  assert.equal(f.api().scanning(), true);
   f.state.phase = 'listed'; f.state.tasks = []; await f.poll();
   assert.equal(f.document.getElementById('homeworkEmptyTitle').textContent, '这门课程暂无作业');
   assert.equal(f.document.getElementById('homeworkAll').disabled, true);
@@ -244,7 +240,7 @@ test('homework export switches the main sidebar view and preserves selection whe
   f.document.getElementById('list').textContent = '原有任务';
   await f.click('ExportOpen');
   assert.equal(view.hidden, false); assert.equal(f.document.querySelector('.panel').classList.contains('homework-mode'), true);
-  assert.equal(f.document.getElementById('homeworkExportOpen').getAttribute('aria-expanded'), 'true');
+  assert.equal(f.api().isOpen(), true);
   await f.check('All');
   await f.click('ExportOpen');
   assert.equal(view.hidden, true); assert.equal(f.document.querySelector('.panel').classList.contains('homework-mode'), false);
@@ -262,4 +258,23 @@ test('returning to tasks keeps background work running and preserves edited expo
   settings.state.phase = 'ready'; await settings.poll();
   await settings.check('Mine', true); await settings.click('ExportOpen'); await settings.click('ExportOpen');
   assert.equal(settings.document.getElementById('homeworkMine').checked, true);
+});
+
+test('opening the export view follows the course in the active tab and keeps unfinished batches', async () => {
+  const course = id => [{ id: 9, url: `https://whut.ai-augmented.com/app/jx-web/mycourse/${id}/resource` }];
+  const empty = fixture(); empty.state.phase = 'empty'; empty.state.tasks = []; delete empty.state.courseId; empty.config.tabs = course('11');
+  await empty.click('ExportOpen');
+  assert.deepEqual(empty.calls.map(call => call.type), ['homework-export:get', 'homework-export:scan']);
+  assert.equal(empty.calls.at(-1).tabId, 9);
+  const same = fixture(); same.config.tabs = course('11'); await same.click('ExportOpen');
+  assert.equal(same.calls.some(call => call.type === 'homework-export:scan'), false, 'the listed course keeps its selection');
+  await same.api().autoScan(); assert.equal(same.calls.some(call => call.type === 'homework-export:scan'), false);
+  same.config.tabs = course('12'); await same.api().autoScan();
+  assert.equal(same.calls.at(-1).type, 'homework-export:scan', 'switching to another course rescans');
+  const pending = fixture(); pending.state.phase = 'paused'; pending.state.items = [{ id: '11:1', name: '作业1', status: 'failed' }];
+  pending.config.tabs = course('12'); await pending.click('ExportOpen');
+  assert.equal(pending.calls.some(call => call.type === 'homework-export:scan'), false, 'an unfinished batch is not replaced');
+  const away = fixture(); away.state.phase = 'empty'; away.config.tabs = [{ id: 9, url: 'https://whut.ai-augmented.com/app/jx-web/mycourse' }];
+  await away.click('ExportOpen');
+  assert.equal(away.calls.some(call => call.type === 'homework-export:scan'), false, 'pages outside a course do not scan');
 });

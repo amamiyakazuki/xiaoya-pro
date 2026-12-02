@@ -50,10 +50,18 @@
       for (let i = 0; i < 90; i++) {
         await check(signal); const tab = await chrome.tabs.get(id).catch(() => null);
         if (!tab) throw Error('作业读取页已关闭，请重试。');
-        if (tab.status === 'complete') return tab;
+        if (tab.status === 'complete' && !tab.pendingUrl) return tab;
         await pause(500);
       }
       throw Error('作业页面加载超时。');
+    }
+    // 扫描直接在用户已打开的课程内容页里执行，不另开标签页。
+    async function courseTab(courseId, tabId) {
+      const onCourse = tab => root.XiaoyaResources.courseOf(tab) === courseId;
+      let tab = Number.isInteger(tabId) ? await chrome.tabs.get(tabId).catch(() => null) : null;
+      if (!onCourse(tab)) tab = (await chrome.tabs.query({ url: `${ORIGIN}/app/jx-web/mycourse/${courseId}/resource*` })).filter(onCourse).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+      if (!tab) throw Error('请先在小雅打开这门课程的课程内容页。');
+      return tab;
     }
     async function execute(id, func, args = []) {
       const result = await chrome.scripting.executeScript({ target: { tabId: id, frameIds: [0] }, func, args });
@@ -63,100 +71,98 @@
       storage: { get: async () => (await chrome.storage.local.get(KEY))[KEY], set: state => chrome.storage.local.set({ [KEY]: state }) }, db,
       now: () => Date.now(), uuid: () => crypto.randomUUID(), account: () => store.currentAccount(), idle: assertIdle,
       cancel: () => { void cleanup(); if (renderingKey) void chrome.runtime.sendMessage({ type: 'homework-render:release', key: renderingKey }).catch(() => {}); },
-      async scan(courseId, signal) {
-        try {
-          const snapshot = await store.loadCourse(courseId);
-          if (snapshot.status !== 'ok' || snapshot.failures.length) throw Error('课程任务信息不完整，请刷新后重试。');
-          const tasks = snapshot.tasks.filter(task => task.courseId === courseId && task.typeCode === 2);
-          const tab = await chrome.tabs.create({ url: tasks[0]?.url || `${ORIGIN}/app/jx-web/mycourse/${courseId}/resource`, active: false }); ownedTab = tab.id;
-          await waitTab(ownedTab, signal);
-          let result;
-          for (let i = 0; i < 4; i++) {
-            await check(signal);
-            const injected = await chrome.scripting.executeScript({ target: { tabId: ownedTab }, world: 'MAIN', func: root.xiaoyaPlatformRequest, args: ['scan', courseId, null] }); result = injected[0]?.result;
-            if (result?.ok) break; await pause(1000);
-          }
-          if (!result?.ok) throw Error(result?.error || '课程目录读取失败。');
+      release: cleanup,
+      async scan(courseId, signal, tabId) {
+        const snapshot = await store.loadCourse(courseId);
+        if (snapshot.status !== 'ok' || snapshot.failures.length) throw Error('课程任务信息不完整，请刷新后重试。');
+        const tasks = snapshot.tasks.filter(task => task.courseId === courseId && task.typeCode === 2);
+        const tab = await courseTab(courseId, tabId);
+        let result;
+        for (let i = 0; i < 4; i++) {
           await check(signal);
-          const courseName = result.courseName || tasks[0]?.courseName || '当前课程';
-          return { courseName, tasks: orderedTasks(result.rows, tasks, courseId).map(task => ({ ...task, courseName })) };
-        } finally { await cleanup(); }
+          const injected = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: root.xiaoyaPlatformRequest, args: ['scan', courseId, null] }); result = injected[0]?.result;
+          if (result?.ok) break; await pause(1000);
+        }
+        if (!result?.ok) throw Error(result?.error || '课程目录读取失败。');
+        await check(signal);
+        const courseName = result.courseName || tasks[0]?.courseName || '当前课程';
+        return { courseName, tasks: orderedTasks(result.rows, tasks, courseId).map(task => ({ ...task, courseName })) };
       },
       async read(task, options, signal, progress = async () => {}) {
-        try {
-          await progress({ stage: 'opening' });
-          const tab = await chrome.tabs.create({ url: task.url, active: false }); ownedTab = tab.id;
-          await waitTab(ownedTab, signal);
-          let opened = false;
-          for (let i = 0; i < 60; i++) {
-            await check(signal);
-            for (const childId of childTabs) {
-              const child = await chrome.tabs.get(childId).catch(() => null);
-              if (matchesTask(child?.url, task)) { ownedTab = childId; await chrome.tabs.remove(tab.id).catch(() => {}); childTabs.clear(); break; }
-            }
-            const current = await chrome.tabs.get(ownedTab).catch(() => null);
-            if (!matchesTask(current?.url, task)) throw Error('读取页已离开所选作业。');
-            const status = await execute(ownedTab, () => ({ hasQuestions: Boolean(document.querySelector('#question_content .question')), hasTotal: [...document.querySelectorAll('#survey_page .score_sub_title')].some(el => /^共\s*\d+\s*题/.test(el.textContent.trim())), expand: Boolean(document.querySelector('#survey_page .in_paper_content.separator [title="展开"]')), entry: Boolean(document.querySelector('.entry_task_btn')), begin: [...document.querySelectorAll('button')].some(el => /^(开始答题|开始考试|开始作答)$/.test(el.textContent.trim())), loading: Boolean(document.querySelector('.ant-spin-spinning')) }));
-            if (status?.hasQuestions && status.hasTotal && !status.loading) break;
-            if (status?.begin && !status.hasQuestions) throw Error('需先手动进入：页面要求开始答题，导出不会自动开始。');
-            if (status?.expand && status.hasQuestions) await execute(ownedTab, () => { document.querySelector('#survey_page .in_paper_content.separator [title="展开"]')?.click(); });
-            if (status?.entry && !status.hasQuestions && !opened) {
-              if (!task.finished) throw Error('需先手动进入：题目尚不可查看，导出不会自动开始答题。');
-              entryPending = true; opened = true;
-              await execute(ownedTab, () => { const entry = document.querySelector('.entry_task_btn'); if (entry?.textContent.trim() === '点击进入任务>>>') entry.click(); });
-            }
-            if (status?.entry && opened) await execute(ownedTab, () => {
-              for (const dialog of document.querySelectorAll('.ant-modal')) {
-                if (dialog.textContent.includes('窗口被浏览器拦截') && dialog.textContent.includes('当前页直接跳转')) {
-                  const buttons = [...dialog.querySelectorAll('button')].filter(button => button.textContent.trim() === '在当前页面跳转');
-                  if (buttons.length === 1) buttons[0].click();
-                }
+        await progress({ stage: 'opening' });
+        // 同一批作业复用一个后台读取页，逐份跳转；整批结束、停止或出错时统一关闭。
+        if (Number.isInteger(ownedTab) && await chrome.tabs.get(ownedTab).catch(() => null)) await chrome.tabs.update(ownedTab, { url: task.url });
+        else { childTabs.clear(); ownedTab = (await chrome.tabs.create({ url: task.url, active: false })).id; }
+        await waitTab(ownedTab, signal);
+        let opened = false;
+        for (let i = 0; i < 60; i++) {
+          await check(signal);
+          for (const childId of childTabs) {
+            const child = await chrome.tabs.get(childId).catch(() => null);
+            if (matchesTask(child?.url, task)) { const previous = ownedTab; ownedTab = childId; await chrome.tabs.remove(previous).catch(() => {}); childTabs.clear(); break; }
+          }
+          const current = await chrome.tabs.get(ownedTab).catch(() => null);
+          if (!matchesTask(current?.url, task)) throw Error('读取页已离开所选作业。');
+          const status = await execute(ownedTab, () => ({ hasQuestions: Boolean(document.querySelector('#question_content .question')), hasTotal: [...document.querySelectorAll('#survey_page .score_sub_title')].some(el => /^共\s*\d+\s*题/.test(el.textContent.trim())), expand: Boolean(document.querySelector('#survey_page .in_paper_content.separator [title="展开"]')), entry: Boolean(document.querySelector('.entry_task_btn')), begin: [...document.querySelectorAll('button')].some(el => /^(开始答题|开始考试|开始作答)$/.test(el.textContent.trim())), loading: Boolean(document.querySelector('.ant-spin-spinning')) }));
+          if (status?.hasQuestions && status.hasTotal && !status.loading) break;
+          if (status?.begin && !status.hasQuestions) throw Error('需先手动进入：页面要求开始答题，导出不会自动开始。');
+          if (status?.expand && status.hasQuestions) await execute(ownedTab, () => { document.querySelector('#survey_page .in_paper_content.separator [title="展开"]')?.click(); });
+          if (status?.entry && !status.hasQuestions && !opened) {
+            if (!task.finished) throw Error('需先手动进入：题目尚不可查看，导出不会自动开始答题。');
+            entryPending = true; opened = true;
+            await execute(ownedTab, () => { const entry = document.querySelector('.entry_task_btn'); if (entry?.textContent.trim() === '点击进入任务>>>') entry.click(); });
+          }
+          if (status?.entry && opened) await execute(ownedTab, () => {
+            for (const dialog of document.querySelectorAll('.ant-modal')) {
+              if (dialog.textContent.includes('窗口被浏览器拦截') && dialog.textContent.includes('当前页直接跳转')) {
+                const buttons = [...dialog.querySelectorAll('button')].filter(button => button.textContent.trim() === '在当前页面跳转');
+                if (buttons.length === 1) buttons[0].click();
               }
-            });
-            if (i === 59) throw Error('题目或卷面总题数未完整加载，请手动打开作业后重试。');
-            await pause(500);
-          }
-          entryPending = false;
-          await check(signal);
-          await chrome.scripting.executeScript({ target: { tabId: ownedTab }, files: ['vendor/html2canvas.min.js', 'homework-page.js', 'homework-assets.js'] });
-          // Only platform answer/analysis display controls are expanded; never AI,
-          // start, submit, note, or answer-writing controls.
-          await execute(ownedTab, settings => {
-            for (const item of document.querySelectorAll('#question_content .ext_question_operate .item:not(.active)')) {
-              const label = item.textContent.trim(); if (settings.answer && label === '展示答案' || settings.analysis && label === '展示答案解析') item.click();
             }
-          }, [options]);
-          const pages = []; let previousKey = '';
-          for (let page = 0; page < 200; page++) {
-            await progress({ stage: 'reading' });
-            let result;
-            for (let i = 0; i < 8; i++) {
-              await check(signal);
-              const current = await chrome.tabs.get(ownedTab).catch(() => null);
-              if (!matchesTask(current?.url, task)) throw Error('分页读取页已离开所选作业。');
-              result = await execute(ownedTab, async args => {
-                try {
-                  for (const item of document.querySelectorAll('#question_content .ext_question_operate .item:not(.active)')) {
-                    const label = item.textContent.trim(); if (args.options.answer && label === '展示答案' || args.options.analysis && label === '展示答案解析') item.click();
-                  }
-                  return { ok: true, paper: await globalThis.XiaoyaHomeworkPage.read(document, { task: args.task, options: args.options, pageMode: true, asset: globalThis.XiaoyaHomeworkAssets.create(document) }) };
-                } catch (error) { return { ok: false, error: error.message }; }
-              }, [{ task, options }]);
-              const key = result?.paper?.questions.map(q => q.id).join(',');
-              if (result?.ok && (page === 0 || key !== previousKey)) { previousKey = key; break; }
-              if (i === 7 || !result?.ok && !/尚未展开|加载|总题数/.test(result?.error || '')) throw Error(result?.error || '分页未加载新题目，未导出不完整作业。');
-              await pause(750);
-            }
-            pages.push(result.paper);
-            await progress({ stage: 'reading', current: pages.reduce((n, paper) => n + paper.questions.length, 0), total: result.paper.questionCount });
-            if (!result.paper.hasNext) break;
-            if (page === 199) throw Error('作业分页数量过多，无法完整导出。');
-            const advanced = await execute(ownedTab, () => { const next = document.querySelector('#survey_page .ant-pagination-next:not(.ant-pagination-disabled):not([aria-disabled="true"]) button:not([disabled])'); if (!next) return false; next.click(); return true; });
-            if (!advanced) throw Error('无法进入作业下一页。');
+          });
+          if (i === 59) throw Error('题目或卷面总题数未完整加载，请手动打开作业后重试。');
+          await pause(500);
+        }
+        entryPending = false;
+        await check(signal);
+        await chrome.scripting.executeScript({ target: { tabId: ownedTab }, files: ['vendor/html2canvas.min.js', 'homework-page.js', 'homework-assets.js'] });
+        // Only platform answer/analysis display controls are expanded; never AI,
+        // start, submit, note, or answer-writing controls.
+        await execute(ownedTab, settings => {
+          for (const item of document.querySelectorAll('#question_content .ext_question_operate .item:not(.active)')) {
+            const label = item.textContent.trim(); if (settings.answer && label === '展示答案' || settings.analysis && label === '展示答案解析') item.click();
           }
-          await check(signal);
-          return root.XiaoyaHomeworkPage.mergePages(pages);
-        } finally { await cleanup(); }
+        }, [options]);
+        const pages = []; let previousKey = '';
+        for (let page = 0; page < 200; page++) {
+          await progress({ stage: 'reading' });
+          let result;
+          for (let i = 0; i < 8; i++) {
+            await check(signal);
+            const current = await chrome.tabs.get(ownedTab).catch(() => null);
+            if (!matchesTask(current?.url, task)) throw Error('分页读取页已离开所选作业。');
+            result = await execute(ownedTab, async args => {
+              try {
+                for (const item of document.querySelectorAll('#question_content .ext_question_operate .item:not(.active)')) {
+                  const label = item.textContent.trim(); if (args.options.answer && label === '展示答案' || args.options.analysis && label === '展示答案解析') item.click();
+                }
+                return { ok: true, paper: await globalThis.XiaoyaHomeworkPage.read(document, { task: args.task, options: args.options, pageMode: true, asset: globalThis.XiaoyaHomeworkAssets.create(document) }) };
+              } catch (error) { return { ok: false, error: error.message }; }
+            }, [{ task, options }]);
+            const key = result?.paper?.questions.map(q => q.id).join(',');
+            if (result?.ok && (page === 0 || key !== previousKey)) { previousKey = key; break; }
+            if (i === 7 || !result?.ok && !/尚未展开|加载|总题数/.test(result?.error || '')) throw Error(result?.error || '分页未加载新题目，未导出不完整作业。');
+            await pause(750);
+          }
+          pages.push(result.paper);
+          await progress({ stage: 'reading', current: pages.reduce((n, paper) => n + paper.questions.length, 0), total: result.paper.questionCount });
+          if (!result.paper.hasNext) break;
+          if (page === 199) throw Error('作业分页数量过多，无法完整导出。');
+          const advanced = await execute(ownedTab, () => { const next = document.querySelector('#survey_page .ant-pagination-next:not(.ant-pagination-disabled):not([aria-disabled="true"]) button:not([disabled])'); if (!next) return false; next.click(); return true; });
+          if (!advanced) throw Error('无法进入作业下一页。');
+        }
+        await check(signal);
+        return root.XiaoyaHomeworkPage.mergePages(pages);
       },
       async generate(token, signal, progress = async () => {}) {
         await ensureOffscreen(); await check(signal);
@@ -218,7 +224,7 @@
           const url = new URL(tab?.url || 'about:blank');
           const route = url.pathname.match(/^\/app\/jx-web\/mycourse\/(\d+)\/resource(?:\/|$)/);
           if (url.origin !== ORIGIN || !route) throw Error('请先在小雅打开要导出作业的课程页面。');
-          state = await manager.scan(route[1]);
+          state = await manager.scan(route[1], tab.id);
         }
         else if (action === 'start') state = await manager.start(message.ids, message.options);
         else if (action === 'download') state = await manager.download(message.ids, message.options);

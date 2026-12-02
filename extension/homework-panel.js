@@ -1,18 +1,13 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById('homework' + id);
-  const view = $('ExportView'), panel = document.querySelector('.panel'), entry = $('ExportOpen'), selected = new Set();
-  const exportIcon = $('EntryIcon').innerHTML;
-  let state = { phase: 'empty', tasks: [], items: [] }, timer, polling = false, busy = false, batchId, opened = false, restoredOptionsBatch;
+  const view = $('ExportView'), panel = document.querySelector('.panel'), selected = new Set();
+  let state = { phase: 'empty', tasks: [], items: [] }, timer, polling = false, busy = false, scanningNow = false, batchId, opened = false, restoredOptionsBatch;
   function layoutDock() { $('Scroller').style.paddingBottom = `${$('Dock').offsetHeight + 20}px`; }
   new ResizeObserver(layoutDock).observe($('Dock'));
   function setOpen(value) {
     opened = value; view.hidden = !opened;
     panel.classList.toggle('homework-mode', opened); $('Dock').classList.toggle('on', opened);
-    entry.setAttribute('aria-expanded', String(opened));
-    $('EntryLabel').textContent = opened ? '返回任务列表' : '作业导出';
-    $('EntryHint').textContent = opened ? '查看作业与学习任务' : '导出线上作业';
-    $('EntryIcon').innerHTML = opened ? '<path d="m8 3-5 5 5 5M3 8h10"/>' : exportIcon;
     if (opened) layoutDock(); else clearInterval(timer);
   }
   const active = () => ['scanning', 'reading', 'generating'].includes(state.phase);
@@ -62,11 +57,9 @@
     $('Empty').hidden = Boolean(state.tasks?.length);
     const emptyCourse = state.phase === 'listed' && state.courseId;
     $('EmptyTitle').textContent = emptyCourse ? '这门课程暂无作业' : '先在小雅打开一门课程';
-    $('EmptyHint').textContent = emptyCourse ? '可以在小雅切换课程后重新扫描' : '扫描当前课程，勾选需要复习的作业';
+    $('EmptyHint').textContent = emptyCourse ? '切换到其他课程会自动更新' : '打开课程内容页后会自动列出作业';
     $('Course').textContent = state.courseName || '当前课程';
     $('All').checked = Boolean(state.tasks?.length && selected.size === state.tasks.length); $('All').indeterminate = selected.size > 0 && selected.size < (state.tasks || []).length; $('All').disabled = active() || !state.tasks?.length;
-    $('Scan').disabled = active() || busy;
-    $('Scan').textContent = state.phase === 'scanning' ? '正在扫描…' : '扫描当前课程';
     $('Download').disabled = active() || busy || !selected.size; $('Download').hidden = active();
     $('Options').disabled = active() || busy;
     const included = [['answer', '答案'], ['analysis', '解析'], ['mine', '我的作答']].filter(([key]) => settings()[key]).map(([, label]) => label);
@@ -79,12 +72,13 @@
     $('Resume').hidden = active() || state.phase !== 'paused' || !incomplete.length; $('Resume').disabled = busy;
     $('Partial').hidden = active() || !complete.length || !incomplete.length; $('Partial').disabled = busy;
     const reason = !$('Error').hidden && $('Error').textContent === state.reason ? '' : state.reason;
-    $('Status').textContent = state.phase === 'listed' ? '' : `${reason || (state.items?.length ? '' : '在小雅打开一门课程，点击“扫描当前课程”。')}${state.items?.length ? `\n已完整读取 ${complete.length} 份，共 ${complete.reduce((n, item) => n + (item.questionCount || 0), 0)} 题；失败或未完成 ${incomplete.length} 份。` : ''}`;
+    $('Status').textContent = scanningNow ? '正在扫描当前课程…' : state.phase === 'listed' ? '' : `${reason || (state.items?.length ? '' : '在小雅打开课程内容页，作业会自动列出。')}${state.items?.length ? `\n已完整读取 ${complete.length} 份，共 ${complete.reduce((n, item) => n + (item.questionCount || 0), 0)} 题；失败或未完成 ${incomplete.length} 份。` : ''}`;
     $('Status').hidden = !$('Status').textContent;
     $('Results').replaceChildren();
     const labels = { waiting: '等待', reading: '读取中', complete: '已完整读取', failed: '失败' };
     for (const item of state.items || []) $('Results').append(element('li', `${item.name}：${labels[item.status] || item.status}${item.questionCount ? `，${item.questionCount} 题` : ''}${item.error ? `；${item.error}` : ''}${item.missingSummary ? `；${item.missingSummary}` : ''}`));
     if (opened) layoutDock();
+    globalThis.XiaoyaTools?.sync();
   }
   async function request(action, extra = {}) {
     const result = await chrome.runtime.sendMessage({ type: 'homework-export:' + action, ...extra });
@@ -108,8 +102,21 @@
     if (!opened || polling) return; polling = true;
     try { await request('get'); } catch (error) { $('Error').textContent = error.message; $('Error').hidden = false; } finally { polling = false; }
   }
-  entry.addEventListener('click', async () => {
-    if (opened) { setOpen(false); return; }
+  async function rescan() {
+    if (active() || busy) return;
+    scanningNow = true;
+    try { await command('scan'); } finally { scanningNow = false; render(); }
+  }
+  // 跟随当前标签页的课程：未扫描或换了课程才扫描；读取中、待导出或未完成的批次保留。
+  async function autoScan() {
+    if (!opened || active() || busy) return;
+    const courseId = globalThis.XiaoyaResources.courseOf((await chrome.tabs.query({ active: true, currentWindow: true }))[0]);
+    if (!courseId || !opened || active() || busy) return;
+    if (state.phase !== 'empty' && (state.courseId === courseId || state.items?.length && state.phase !== 'done')) return;
+    await rescan();
+  }
+  async function open() {
+    if (opened) return;
     setOpen(true);
     const result = await command('get');
     if (result) {
@@ -117,8 +124,9 @@
       render();
     }
     clearInterval(timer); if (opened) timer = setInterval(poll, 2000);
-  });
-  $('Scan').addEventListener('click', () => { void command('scan'); });
+    await autoScan();
+  }
+  globalThis.XiaoyaHomeworkPanel = { open, close: () => setOpen(false), isOpen: () => opened, rescan, autoScan, scanning: () => scanningNow || state.phase === 'scanning' };
   $('Download').addEventListener('click', () => { restoredOptionsBatch = state.batchId; void command('download', { ids: [...selected], options: settings() }); });
   $('Stop').addEventListener('click', () => { void command('stop'); });
   $('Resume').addEventListener('click', () => { void command('resume'); });
