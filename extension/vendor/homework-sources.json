@@ -1,13 +1,4 @@
 {
-  "pdfmake": { "version": "0.2.23", "source": "https://github.com/bpampuch/pdfmake", "license": "MIT", "file": "pdfmake.min.js" },
   "docx": { "version": "9.16.2", "source": "https://github.com/dolanmiu/docx", "license": "MIT", "file": "docx.min.js", "build": "npm run vendor:homework" },
-  "html2canvas": { "version": "1.4.1", "source": "https://github.com/niklasvh/html2canvas", "license": "MIT", "file": "html2canvas.min.js" },
-  "font": {
-    "family": "Noto Sans SC",
-    "source": "https://github.com/google/fonts/tree/main/ofl/notosanssc",
-    "sourceFile": "NotoSansSC[wght].ttf",
-    "license": "SIL Open Font License 1.1",
-    "file": "NotoSansSC-Regular.ttf",
-    "derivation": "Static regular instance (wght=400), generated with fontTools.varLib.instancer; distributed with NotoSansSC-OFL.txt."
-  }
+  "html2canvas": { "version": "1.4.1", "source": "https://github.com/niklasvh/html2canvas", "license": "MIT", "file": "html2canvas.min.js" }
 }

@@ -18,7 +18,6 @@ test('published matching analysis with a KaTeX text array exports as editable te
   assert.match(analysis, /个人信息保护法匹配2021年11月1日/);
   assert.doesNotMatch(analysis, /重复的/);
   const model = D.compose({ courseName: '信息安全', papers: [paper] });
-  assert.doesNotThrow(() => D.pdfDefinition(model));
   const { unzipSync, strFromU8 } = require('fflate');
   const files = unzipSync(new Uint8Array(await (await D.docxBlob(model, require('docx'))).arrayBuffer()));
   assert.match(strFromU8(files['word/document.xml']), /密码法匹配2020年1月1日/);
@@ -97,16 +96,6 @@ test('unknown question types still reject instead of silently exporting an incom
   await assert.rejects(read(doc), /未知题型尚未适配/);
 });
 
-test('matching snapshot generates an actual PDF with the bundled Chinese font', async () => {
-  const paper = await read(fixture(), { mine: true });
-  const pdfMake = require('../extension/vendor/pdfmake.min.js');
-  pdfMake.addVirtualFileSystem({ 'NotoSC.ttf': fs.readFileSync(path.join(__dirname, '../extension/vendor/NotoSansSC-Regular.ttf')).toString('base64') });
-  pdfMake.fonts = { NotoSC: { normal: 'NotoSC.ttf', bold: 'NotoSC.ttf', italics: 'NotoSC.ttf', bolditalics: 'NotoSC.ttf' } };
-  const model = D.compose({ courseName: '匹配题课程', papers: [paper] }, { mine: true });
-  const pdf = Buffer.from(await (await D.pdfBlob(model, pdfMake)).arrayBuffer());
-  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-'); assert.match(pdf.subarray(-50).toString(), /%%EOF/);
-});
-
 test('matching rich content uses the same image reader and keeps platform fields separate from mine', async () => {
   const doc = fixture();
   doc.querySelector('.right_item_panel .xy_rich_text_base').innerHTML = '<b>说明甲</b><img src="/diagram.png">';
@@ -119,20 +108,17 @@ test('matching rich content uses the same image reader and keeps platform fields
   await assert.rejects(read(doc, {}, { asset: async () => { throw Error('匹配图片加载失败'); } }), /图片加载失败/);
 });
 
-test('matching PDF content and actual editable Word retain both groups under every answer switch and layout', async () => {
+test('matching export in actual editable Word retains both groups under every answer switch and layout', async () => {
   const paper = await read(fixture(), { mine: true });
   const { unzipSync, strFromU8 } = require('fflate');
   for (let mask = 0; mask < 8; mask++) for (const layout of ['inline', 'end']) {
     const options = { answer: Boolean(mask & 1), analysis: Boolean(mask & 2), mine: Boolean(mask & 4), layout };
     const model = D.compose({ courseName: '测试课程', papers: [paper] }, options);
-    const pdf = JSON.stringify(D.pdfDefinition(model));
     const bytes = new Uint8Array(await (await D.docxBlob(model, require('docx'))).arrayBuffer());
     const xml = strFromU8(unzipSync(bytes)['word/document.xml']);
-    for (const content of [pdf, xml]) {
-      for (const label of ['左侧匹配项', '右侧备选项', 'A. ', 'a. ', '概念甲', '说明乙']) assert.ok(content.includes(label), `${layout} ${mask}: ${label}`);
-      assert.equal(content.includes('A → b'), options.mine);
-      assert.equal(content.includes('平台正确'), options.answer);
-      assert.equal(content.includes('平台解析'), options.analysis);
-    }
+    for (const label of ['左侧匹配项', '右侧备选项', 'A. ', 'a. ', '概念甲', '说明乙']) assert.ok(xml.includes(label), `${layout} ${mask}: ${label}`);
+    assert.equal(xml.includes('A → b'), options.mine);
+    assert.equal(xml.includes('平台正确'), options.answer);
+    assert.equal(xml.includes('平台解析'), options.analysis);
   }
 });

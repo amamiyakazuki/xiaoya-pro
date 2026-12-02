@@ -33,13 +33,13 @@ test('compact dock shows stage, real counts and indeterminate rendering progress
   const f = fixture(); await f.click('ExportOpen');
   const area = f.document.getElementById('homeworkProgress');
   assert.ok(area); assert.equal(area.hidden, true);
-  f.state.phase = 'generating'; f.state.progress = { stage: 'rendering', format: 'pdf', current: 0, total: 2 };
+  f.state.phase = 'generating'; f.state.progress = { stage: 'rendering' };
   await f.poll(); assert.equal(area.hidden, false);
-  assert.match(area.textContent, /生成 PDF.*1.*2/);
+  assert.match(area.textContent, /生成 Word/);
   const bar = f.document.getElementById('homeworkProgressBar');
   assert.equal(bar.hasAttribute('value'), false);
-  f.state.progress = { stage: 'downloading', format: 'pdf', current: 25, total: 100 };
-  await f.poll(); assert.match(area.textContent, /保存 PDF.*25%/); assert.equal(bar.getAttribute('value'), '25');
+  f.state.progress = { stage: 'downloading', current: 25, total: 100 };
+  await f.poll(); assert.match(area.textContent, /保存 Word.*25%/); assert.equal(bar.getAttribute('value'), '25');
   f.state.phase = 'done'; await f.poll(); assert.equal(area.hidden, true);
   assert.equal(bar.hidden, true);
   f.state.phase = 'reading'; f.state.progress = { stage: 'reading', current: 10, total: 10 };
@@ -60,7 +60,7 @@ test('homework download is one action with no separate reading or generation but
   await f.check('All'); await f.click('Download');
   assert.equal(f.calls.at(-1).type, 'homework-export:download');
   assert.deepEqual(Array.from(f.calls.at(-1).ids), ['11:1', '11:2']);
-  assert.equal(f.calls.at(-1).options.format, 'pdf');
+  assert.equal('format' in f.calls.at(-1).options, false);
   assert.equal(f.calls.some(call => call.type === 'homework-export:generate'), false);
 });
 
@@ -145,17 +145,17 @@ test('empty and incomplete restored snapshots render safely and missing backgrou
   assert.equal(f.document.getElementById('homeworkError').textContent, '作业导出后台未响应。');
 });
 
-test('export settings collapse in the bottom action bar and their summary follows format and included content', async () => {
+test('export settings collapse in the bottom action bar and their summary follows included content', async () => {
   const f = fixture(); await f.click('ExportOpen');
   const details = f.document.querySelector('.homework-export-settings');
   assert.equal(details.hasAttribute('open'), false);
   assert.equal(details.closest('#homeworkDock')?.id, 'homeworkDock');
   assert.equal(f.document.querySelector('#homeworkScroller .homework-export-settings'), null);
   assert.ok(details.querySelector('#homeworkOptions'));
-  f.document.getElementById('homeworkFormat').value = 'both'; await f.check('Mine');
-  assert.equal(f.document.getElementById('homeworkSettingsSummary').textContent, 'PDF + Word · 含答案、解析、我的作答');
+  assert.equal(f.document.getElementById('homeworkFormat'), null); await f.check('Mine');
+  assert.equal(f.document.getElementById('homeworkSettingsSummary').textContent, 'Word · 含答案、解析、我的作答');
   await f.check('Answer', false); await f.check('Analysis', false); await f.check('Mine', false);
-  assert.equal(f.document.getElementById('homeworkSettingsSummary').textContent, 'PDF + Word · 仅题目与选项');
+  assert.equal(f.document.getElementById('homeworkSettingsSummary').textContent, 'Word · 仅题目与选项');
   assert.equal(f.document.getElementById('homeworkEmpty').hidden, true);
   await f.click('Clear');
   assert.equal(f.document.getElementById('homeworkEmpty').hidden, false);
@@ -185,11 +185,11 @@ test('failed export reasons appear on the corresponding task row and clear when 
 
 test('restored exports preserve options and allow retry, resume and fresh scans', async () => {
   const f = fixture();
-  f.state.options = { answer: false, analysis: true, mine: true, format: 'docx', layout: 'inline' };
+  f.state.options = { answer: false, analysis: true, mine: true, layout: 'inline' };
   f.state.phase = 'paused'; f.state.items = [{ id: '11:1', name: '作业1', status: 'failed', error: '网络中断' }];
   f.state.tasks[1].end = 1;
   await f.click('ExportOpen');
-  assert.equal(f.document.getElementById('homeworkFormat').value, 'docx');
+  assert.equal(f.document.getElementById('homeworkLayout').value, 'inline');
   assert.match(f.document.getElementById('homeworkSettingsSummary').textContent, /Word · 含解析、我的作答/);
   assert.match(f.document.getElementById('homeworkList').textContent, /已截止/);
   await f.click('Resume'); assert.equal(f.calls.at(-1).type, 'homework-export:resume');

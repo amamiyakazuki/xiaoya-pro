@@ -16,7 +16,7 @@
     if (opened) layoutDock(); else clearInterval(timer);
   }
   const active = () => ['scanning', 'reading', 'generating'].includes(state.phase);
-  const settings = () => ({ answer: Boolean($('Answer').checked), analysis: Boolean($('Analysis').checked), mine: Boolean($('Mine').checked), layout: $('Layout').value, format: $('Format').value });
+  const settings = () => ({ answer: Boolean($('Answer').checked), analysis: Boolean($('Analysis').checked), mine: Boolean($('Mine').checked), layout: $('Layout').value });
   function element(tag, text) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; }
   function update(next) {
     if (batchId !== next.batchId) { selected.clear(); batchId = next.batchId; for (const item of next.items || []) selected.add(item.id); }
@@ -27,17 +27,16 @@
     const progress = state.progress || {}, bar = $('ProgressBar');
     $('Progress').hidden = !active();
     bar.hidden = !active();
-    const format = progress.format === 'docx' ? 'Word' : 'PDF';
     const current = (state.items || []).find(item => item.status === 'reading');
     const index = current ? state.items.indexOf(current) + 1 : 1;
     let label = state.phase === 'scanning' ? '正在扫描作业…' : `正在读取作业 ${index} / ${state.items?.length || 1}${current ? `：${current.name}` : ''}`;
     const valid = Number.isFinite(progress.current) && Number.isFinite(progress.total) && progress.total > 0 && progress.current >= 0 && progress.current <= progress.total;
     bar.removeAttribute('value');
     if (state.phase === 'generating') {
-      label = { loading: '正在加载文档组件与中文字体…', composing: '正在整理题目、答案与解析…', rendering: `正在生成 ${format}${valid ? `（${Math.min(progress.current + 1, progress.total)} / ${progress.total} 个文件）` : ''}…`, downloading: `正在保存 ${format}…` }[progress.stage] || '正在生成文件…';
+      label = { loading: '正在加载文档组件…', composing: '正在整理题目、答案与解析…', rendering: '正在生成 Word…', downloading: '正在保存 Word…' }[progress.stage] || '正在生成文件…';
       if (progress.stage === 'downloading' && valid) {
         const percent = Math.floor(progress.current / progress.total * 100);
-        label = `正在保存 ${format}：${percent}%`; bar.setAttribute('value', String(percent));
+        label = `正在保存 Word：${percent}%`; bar.setAttribute('value', String(percent));
       }
     } else if (state.phase === 'reading' && progress.stage === 'reading' && valid) label += ` · 已读取 ${progress.current} / ${progress.total} 题`;
     $('ProgressText').textContent = label;
@@ -71,7 +70,7 @@
     $('Download').disabled = active() || busy || !selected.size; $('Download').hidden = active();
     $('Options').disabled = active() || busy;
     const included = [['answer', '答案'], ['analysis', '解析'], ['mine', '我的作答']].filter(([key]) => settings()[key]).map(([, label]) => label);
-    $('SettingsSummary').textContent = `${{ pdf: 'PDF', docx: 'Word', both: 'PDF + Word' }[$('Format').value]} · ${included.length ? '含' + included.join('、') : '仅题目与选项'}`;
+    $('SettingsSummary').textContent = `Word · ${included.length ? '含' + included.join('、') : '仅题目与选项'}`;
     $('Layout').disabled = !($('Answer').checked || $('Analysis').checked || $('Mine').checked) || active() || busy;
     $('Stop').hidden = !active(); $('Clear').disabled = active() || busy || state.phase === 'empty';
     const complete = (state.items || []).filter(item => item.status === 'complete');
@@ -114,7 +113,7 @@
     setOpen(true);
     const result = await command('get');
     if (result) {
-      if (state.options && restoredOptionsBatch !== state.batchId) { for (const key of ['answer', 'analysis', 'mine']) $(key[0].toUpperCase() + key.slice(1)).checked = state.options[key]; $('Format').value = state.options.format; $('Layout').value = state.options.layout; restoredOptionsBatch = state.batchId; }
+      if (state.options && restoredOptionsBatch !== state.batchId) { for (const key of ['answer', 'analysis', 'mine']) $(key[0].toUpperCase() + key.slice(1)).checked = state.options[key]; $('Layout').value = state.options.layout; restoredOptionsBatch = state.batchId; }
       render();
     }
     clearInterval(timer); if (opened) timer = setInterval(poll, 2000);
@@ -127,5 +126,5 @@
   $('Clear').addEventListener('click', () => { selected.clear(); void command('clear'); });
   $('Partial').addEventListener('click', () => { void command('generate', { options: settings(), allowPartial: true }); });
   $('All').addEventListener('change', () => { for (const task of state.tasks) { if ($('All').checked) selected.add(task.id); else selected.delete(task.id); } render(); });
-  for (const key of ['Answer', 'Analysis', 'Mine', 'Format', 'Layout']) $(key).addEventListener('change', render);
+  for (const key of ['Answer', 'Analysis', 'Mine', 'Layout']) $(key).addEventListener('change', render);
 })();

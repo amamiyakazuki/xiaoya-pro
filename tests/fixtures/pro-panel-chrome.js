@@ -17,8 +17,8 @@
     if (action === 'get' && exportStarted && ['reading', 'generating'].includes(homework.phase)) {
       const elapsed = Date.now() - exportStarted;
       if (elapsed > 20000) homework = { ...homework, phase: 'done', reason: '模拟下载结束；不会下载真实文件。' };
-      else if (elapsed > 12000) homework = { ...homework, phase: 'generating', progress: { stage: 'downloading', format: 'pdf', current: Math.min(99, Math.floor((elapsed - 12000) / 80)), total: 100 } };
-      else if (elapsed > 6000) homework = { ...homework, phase: 'generating', progress: { stage: 'rendering', format: 'pdf', current: 0, total: 1 }, items: homework.items.map(item => ({ ...item, status: 'complete', questionCount: 6 })) };
+      else if (elapsed > 12000) homework = { ...homework, phase: 'generating', progress: { stage: 'downloading', current: Math.min(99, Math.floor((elapsed - 12000) / 80)), total: 100 } };
+      else if (elapsed > 6000) homework = { ...homework, phase: 'generating', progress: { stage: 'rendering' }, items: homework.items.map(item => ({ ...item, status: 'complete', questionCount: 6 })) };
     }
     if (action === 'generate') homework = { ...homework, phase: 'done', reason: '模拟生成结束；不会下载真实文件。' };
     if (action === 'stop') homework = { ...homework, phase: 'paused' };

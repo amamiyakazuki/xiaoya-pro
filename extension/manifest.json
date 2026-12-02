@@ -3,7 +3,7 @@
   "name": "小雅助手 Pro",
   "version": "0.8.0",
   "minimum_chrome_version": "120",
-  "description": "小雅任务面板、课程资源下载、课后作业 PDF／Word 导出、视频课件队列、个人 AI 答案和批量作答。",
+  "description": "小雅任务面板、课程资源下载、课后作业 Word 导出、视频课件队列、个人 AI 答案和批量作答。",
   "permissions": [
     "storage",
     "alarms",

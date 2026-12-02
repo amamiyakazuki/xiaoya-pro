@@ -19,7 +19,7 @@
       if (state.batchId !== token.batchId || state.generation !== token.generation || state.phase !== phase || state.account !== await env.account()) return;
       if (!(phase === 'reading' ? ['opening', 'reading'] : ['loading', 'composing', 'rendering', 'downloading']).includes(progress?.stage)) return;
       const valid = Number.isFinite(progress.current) && Number.isFinite(progress.total) && progress.total > 0 && progress.current >= 0 && progress.current <= progress.total;
-      state.progress = { stage: progress.stage, ...(valid ? { current: progress.current, total: progress.total } : {}), ...(['pdf', 'docx'].includes(progress.format) ? { format: progress.format } : {}) };
+      state.progress = { stage: progress.stage, ...(valid ? { current: progress.current, total: progress.total } : {}), };
       await save(state);
     });
     async function owned() { const state = await load(); if (!state.account || state.account !== await env.account()) throw Error('当前账号与导出批次不一致，请切回原账号。'); return state; }
@@ -88,7 +88,7 @@
       await exclusive(async () => {
         await idle(); const state = await owned();
         if (!Array.isArray(ids) || !ids.length || ids.length > 200 || new Set(ids).size !== ids.length || ids.some(id => !state.tasks.some(task => task.id === id))) throw Error('请选择清单内 1–200 份作业。');
-        state.generation++; state.options = { answer: true, analysis: true, mine: false, layout: 'end', format: 'pdf', ...options }; state.items = state.tasks.filter(task => ids.includes(task.id)).map(task => ({ id: task.id, name: task.name, status: 'waiting' }));
+        state.generation++; state.options = { answer: true, analysis: true, mine: false, layout: 'end', ...options }; state.items = state.tasks.filter(task => ids.includes(task.id)).map(task => ({ id: task.id, name: task.name, status: 'waiting' }));
         state.phase = 'reading'; state.autoDownload = autoDownload; state.downloads = []; state.progress = { stage: 'opening' }; await env.db.clear(); await save(state);
       }); kick(); return get();
     }
@@ -139,7 +139,7 @@
         if (!papers.length) throw Error('没有可导出的完整作业。');
         const settings = { ...state.options, ...options };
         if (['answer', 'analysis', 'mine'].some(key => settings[key] && !state.options[key])) throw Error('新增的答案选项尚未读取，请重新读取作业。');
-        if (!['pdf', 'docx', 'both'].includes(settings.format) || !['end', 'inline'].includes(settings.layout)) throw Error('导出格式或答案位置无效。');
+        if (!['end', 'inline'].includes(settings.layout)) throw Error('答案位置无效。');
         const key = `${state.batchId}:render`;
         await env.db.put(key, { courseName: state.courseName, createdAt: state.createdAt, papers, failed: incomplete.map(item => ({ name: item.name, error: item.error || '未读取完成' })) });
         const configuration = JSON.stringify(settings);

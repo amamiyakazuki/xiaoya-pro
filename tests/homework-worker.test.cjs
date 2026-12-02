@@ -22,8 +22,8 @@ test('export progress follows real stages and rejects callbacks after stopping',
     },
     generate: async (token, signal, progress) => {
       late = progress;
-      await progress({ stage: 'rendering', format: 'pdf', current: 0, total: 1 });
-      await progress({ stage: 'downloading', format: 'pdf', current: 50, total: 100 });
+      await progress({ stage: 'rendering' });
+      await progress({ stage: 'downloading', current: 50, total: 100 });
       await new Promise(resolve => { finish = resolve; }); return [];
     }
   });
@@ -48,16 +48,16 @@ function fixture(overrides = {}) {
 test('one download action reads only selected papers and saves files without panel polling', async () => {
   const rendered = [];
   const f = fixture({ generate: async token => { rendered.push(token); return [{ downloadId: 7 }]; } });
-  await f.manager.scan('11'); await f.manager.download(['11:2'], { format: 'both', mine: true });
+  await f.manager.scan('11'); await f.manager.download(['11:2'], { mine: true });
   await f.manager.drain();
   const state = await f.manager.get();
   assert.equal(state.phase, 'done'); assert.equal(f.reads(), 1);
   assert.deepEqual(state.items.map(item => item.id), ['11:2']);
   assert.deepEqual(state.downloads, [{ downloadId: 7 }]);
-  assert.equal(rendered[0].options.format, 'both'); assert.equal(rendered[0].options.mine, true);
-  await f.manager.download(['11:2'], { format: 'docx', mine: true }); await f.manager.drain();
+  assert.equal(rendered[0].options.layout, 'end'); assert.equal(rendered[0].options.mine, true);
+  await f.manager.download(['11:2'], { layout: 'inline', mine: true }); await f.manager.drain();
   assert.equal(f.reads(), 1, 'completed snapshots are reused when selection and content switches match');
-  assert.equal(rendered.length, 2); assert.equal(rendered[1].options.format, 'docx');
+  assert.equal(rendered.length, 2); assert.equal(rendered[1].options.layout, 'inline');
   await f.manager.download(['11:1'], {}); await f.manager.drain();
   assert.equal(f.reads(), 2, 'a different selection is read before downloading');
 });
@@ -76,7 +76,7 @@ test('automatic generation errors retain snapshots for retry and new content opt
   const f = fixture({ generate: async () => { if (broken) throw Error('文件保存失败'); return [{ downloadId: 8 }]; } });
   await f.manager.scan('11'); await f.manager.download(['11:1'], { answer: false, analysis: false, mine: false }); await f.manager.drain();
   assert.equal((await f.manager.get()).phase, 'ready'); assert.match((await f.manager.get()).reason, /文件保存失败/);
-  broken = false; await f.manager.download(['11:1'], { format: 'docx' }); await f.manager.drain();
+  broken = false; await f.manager.download(['11:1'], {}); await f.manager.drain();
   assert.equal((await f.manager.get()).phase, 'done'); assert.equal(f.reads(), 1);
   await f.manager.download(['11:1'], { mine: true }); await f.manager.drain();
   assert.equal((await f.manager.get()).phase, 'done'); assert.equal(f.reads(), 2);
@@ -174,12 +174,12 @@ test('scan failures, invalid courses and invalid server selections do not leave 
   const bad = fixture({ scan: async () => ({ tasks: [{ courseId: '12', typeCode: 4 }], courseName: '课程' }) });
   await assert.rejects(bad.manager.scan('11'), /身份/);
 });
-test('generation rejects missing snapshots, unread content switches and invalid formats', async () => {
+test('generation rejects missing snapshots, unread content switches and invalid answer layouts', async () => {
   const f = fixture(); await f.manager.scan('11');
   await assert.rejects(f.manager.generate({}, false), /没有可导出/);
   await f.manager.start(['11:1'], { answer: false, analysis: false, mine: false }); await f.manager.drain();
   await assert.rejects(f.manager.generate({ answer: true }, false), /尚未读取/);
-  await assert.rejects(f.manager.generate({ format: 'html' }, false), /格式/);
+  await assert.rejects(f.manager.generate({ layout: 'side' }, false), /答案位置/);
   await f.db.clear(); await assert.rejects(f.manager.generate({}, false), /丢失/);
 });
 test('an account switch during reading pauses the batch and never saves late paper contents', async () => {

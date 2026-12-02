@@ -44,11 +44,11 @@ function fixture(options = {}) {
   }
   const chrome = { runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, onMessage: { addListener(fn) { listener = fn; } }, getContexts: async () => [],
     async sendMessage(message) { calls.push(message); if (message.type === 'homework-render:build') {
-      if (options.progress) await new Promise(resolve => listener({ type: 'homework-render:progress', key: message.key, renderId: message.renderId, progress: { stage: 'rendering', format: 'pdf', current: 0, total: 2 } }, { id: 'pro', url: 'chrome-extension://pro/resource-offscreen.html' }, resolve));
+      if (options.progress) await new Promise(resolve => listener({ type: 'homework-render:progress', key: message.key, renderId: message.renderId, progress: { stage: 'rendering' } }, { id: 'pro', url: 'chrome-extension://pro/resource-offscreen.html' }, resolve));
       const batch = await context.XiaoyaHomeworkDB.createDB().get(message.key);
       if (options.matching) renders.push(batch);
       const model = require('../extension/homework-document.js').compose(batch, message.options);
-      return { ok: true, title: model.title, files: [{ format: 'pdf', url: 'blob:pdf' }, { format: 'docx', url: 'blob:docx' }] }; } return { ok: true }; } },
+      return { ok: true, title: model.title, files: [{ format: 'docx', url: 'blob:docx' }] }; } return { ok: true }; } },
     storage: {}, alarms: { create() {}, onAlarm: { addListener(fn) { alarm = fn; } } }, sidePanel: { setPanelBehavior: async () => {} },
     offscreen: { async createDocument(data) { calls.push(data); } },
     tabs: { onCreated: { addListener() {} }, onUpdated: { addListener() {} }, onRemoved: { addListener() {} },
@@ -82,38 +82,37 @@ function fixture(options = {}) {
 
 test('offscreen progress bypasses the pending export command without deadlocking the worker', async () => {
   const f = fixture({ progress: true }); await f.send({ type: 'homework-export:scan', tabId: 90 });
-  await f.send({ type: 'homework-export:start', ids: [f.tasks[0].id], options: { format: 'both' } });
+  await f.send({ type: 'homework-export:start', ids: [f.tasks[0].id], options: {} });
   for (let i = 0; i < 100 && f.local.xiaoyaHomeworkExport.phase === 'reading'; i++) await f.settled();
-  const result = await f.send({ type: 'homework-export:generate', options: { format: 'both' } });
+  const result = await f.send({ type: 'homework-export:generate', options: {} });
   assert.equal(result.state.phase, 'done');
-  assert.ok(f.progress.some(value => value.stage === 'rendering' && value.format === 'pdf'));
+  assert.ok(f.progress.some(value => value.stage === 'rendering'));
 });
 
-test('consecutive exports from the same course use different assignment filenames in both formats', async () => {
+test('consecutive exports from the same course use different assignment filenames', async () => {
   const f = fixture(); await f.send({ type: 'homework-export:scan', tabId: 90 });
   for (const task of f.tasks) {
-    await f.send({ type: 'homework-export:download', ids: [task.id], options: { format: 'both' } });
+    await f.send({ type: 'homework-export:download', ids: [task.id], options: {} });
     for (let i = 0; i < 100 && f.local.xiaoyaHomeworkExport.phase !== 'done'; i++) await f.settled();
     assert.equal(f.local.xiaoyaHomeworkExport.phase, 'done');
   }
   const filenames = [...f.downloads.values()].map(value => value.filename);
-  assert.equal(filenames.length, 4);
-  const pdfs = filenames.filter(name => name.endsWith('.pdf'));
-  assert.match(pdfs[0], /第1章作业/); assert.match(pdfs[1], /第2章作业/);
-  assert.notEqual(pdfs[0], pdfs[1]);
-  for (const pdf of pdfs) assert.ok(filenames.includes(pdf.replace(/\.pdf$/, '.docx')));
+  assert.equal(filenames.length, 2);
+  assert.ok(filenames.every(name => name.endsWith('.docx')));
+  assert.match(filenames[0], /第1章作业/); assert.match(filenames[1], /第2章作业/);
+  assert.notEqual(filenames[0], filenames[1]);
 });
 
 test('matching papers pass injected reading, IndexedDB, document composition and download receipts', async () => {
   const f = fixture({ matching: true });
   await f.send({ type: 'homework-export:scan', tabId: 90 });
-  const options = { answer: true, analysis: true, mine: true, format: 'both', layout: 'end' };
+  const options = { answer: true, analysis: true, mine: true, layout: 'end' };
   await f.send({ type: 'homework-export:start', ids: [f.tasks[0].id], options });
   for (let i = 0; i < 100 && f.local.xiaoyaHomeworkExport.phase === 'reading'; i++) await new Promise(resolve => setTimeout(resolve, 5));
   const state = (await f.send({ type: 'homework-export:get' })).state;
   assert.equal(state.items[0].status, 'complete', JSON.stringify(state.items)); assert.equal(state.items[0].questionCount, 1);
   const generated = await f.send({ type: 'homework-export:generate', options, allowPartial: false });
-  assert.equal(generated.state.phase, 'done'); assert.equal(generated.state.downloads.length, 2);
+  assert.equal(generated.state.phase, 'done'); assert.equal(generated.state.downloads.length, 1);
   assert.equal(f.renders[0].papers.length, 1, 'unselected paper must not be read');
   const model = require('../extension/homework-document.js').compose(f.renders[0], options);
   assert.match(JSON.stringify(model), /左侧匹配项/); assert.match(JSON.stringify(model), /A → b/);
@@ -121,11 +120,11 @@ test('matching papers pass injected reading, IndexedDB, document composition and
 });
 test('one download message reads and downloads in the background without a follow-up UI message', async () => {
   const f = fixture(); await f.send({ type: 'homework-export:scan', tabId: 90 });
-  const started = await f.send({ type: 'homework-export:download', ids: [f.tasks[0].id], options: { format: 'both', mine: true } });
+  const started = await f.send({ type: 'homework-export:download', ids: [f.tasks[0].id], options: { mine: true } });
   assert.equal(started.ok, true);
   for (let i = 0; i < 100 && f.local.xiaoyaHomeworkExport.phase !== 'done'; i++) await f.settled();
   assert.equal(f.local.xiaoyaHomeworkExport.phase, 'done');
-  assert.equal(f.downloads.size, 2); assert.equal(f.pages.size, 0);
+  assert.equal(f.downloads.size, 1); assert.equal(f.pages.size, 0);
   assert.equal(f.local.xiaoyaHomeworkExport.items.length, 1);
   assert.equal(f.calls.some(call => call.type?.startsWith('ai:')), false);
 });
@@ -134,12 +133,12 @@ test('sidepanel messages run real worker/service/page extraction and preserve al
   const f = fixture(); assert.equal((await f.send({ type: 'homework-export:get' })).ok, true);
   const listing = await f.send({ type: 'homework-export:scan', tabId: 90 }); assert.equal(listing.state.tasks.length, 2); assert.equal(f.pages.size, 0);
   assert.deepEqual(f.calls.filter(call => call.scopedCourse), [{ scopedCourse: '11' }]);
-  assert.equal((await f.send({ type: 'homework-export:start', ids: f.tasks.map(task => task.id), options: { answer: true, analysis: true, mine: true, format: 'both' } })).ok, true);
+  assert.equal((await f.send({ type: 'homework-export:start', ids: f.tasks.map(task => task.id), options: { answer: true, analysis: true, mine: true } })).ok, true);
   for (let i = 0; i < 20 && f.local.xiaoyaHomeworkExport.phase === 'reading'; i++) await f.settled();
   const state = await f.send({ type: 'homework-export:get' }); assert.equal(state.state.phase, 'ready'); assert.deepEqual(Array.from(state.state.items, item => item.questionCount), [1, 1]);
   assert.equal(f.pages.size, 0); assert.ok(state.state.items.every(item => item.missingSummary.includes('平台答案')));
-  const generated = await f.send({ type: 'homework-export:generate', options: { format: 'both' }, allowPartial: false });
-  assert.equal(generated.state.phase, 'done'); assert.equal(f.downloads.size, 2); assert.equal(f.calls.filter(call => call.url === 'resource-offscreen.html').length, 1);
+  const generated = await f.send({ type: 'homework-export:generate', options: {}, allowPartial: false });
+  assert.equal(generated.state.phase, 'done'); assert.equal(f.downloads.size, 1); assert.equal(f.calls.filter(call => call.url === 'resource-offscreen.html').length, 1);
   assert.equal(f.calls.some(call => call.type?.startsWith('ai:')), false);
 });
 test('export is blocked by existing learning/resource/answer work and rejects page senders', async () => {

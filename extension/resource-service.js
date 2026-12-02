@@ -6,7 +6,7 @@
     async function ensureOffscreen() {
       if (!pdfDocument) pdfDocument = (async () => {
         const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('resource-offscreen.html')] });
-        if (!contexts.length) await chrome.offscreen.createDocument({ url: 'resource-offscreen.html', reasons: ['BLOBS'], justification: '在本机生成课程资料 PDF 和作业 PDF／Word，并管理临时下载文件。' });
+        if (!contexts.length) await chrome.offscreen.createDocument({ url: 'resource-offscreen.html', reasons: ['BLOBS'], justification: '在本机生成课程资料 PDF 和作业 Word，并管理临时下载文件。' });
       })().finally(() => { pdfDocument = null; });
       await pdfDocument;
     }

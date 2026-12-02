@@ -9,12 +9,12 @@ const rows = [{ id: '20', parent_id: '1', name: '第二章' }, { id: '21', paren
 
 test('download filename uses the rendered assignment title and safely removes path characters', async () => {
   const f = fixture();
-  f.chrome.runtime.sendMessage = async () => ({ ok: true, title: '信息安全－2 对称加密算法－作业/测练(2)－复习资料', files: [{ format: 'pdf', url: 'blob:file' }, { format: 'docx', url: 'blob:word' }] });
-  await f.env.generate({ key: 'names', courseName: '信息安全', options: { format: 'both' } }, new AbortController().signal);
+  f.chrome.runtime.sendMessage = async () => ({ ok: true, title: '信息安全－2 对称加密算法－作业/测练(2)－复习资料', files: [{ format: 'docx', url: 'blob:word' }] });
+  await f.env.generate({ key: 'names', courseName: '信息安全', options: {} }, new AbortController().signal);
   const filenames = f.calls.filter(value => value.filename).map(value => value.filename);
-  assert.equal(filenames.length, 2);
+  assert.equal(filenames.length, 1);
   for (const filename of filenames) {
-    assert.match(filename, /信息安全－2 对称加密算法－作业_测练\(2\)－复习资料－\d{4}-\d{2}-\d{2}\.(pdf|docx)$/);
+    assert.match(filename, /信息安全－2 对称加密算法－作业_测练\(2\)－复习资料－\d{4}-\d{2}-\d{2}\.docx$/);
     assert.equal(filename.split('/').length, 4);
   }
 });
@@ -22,7 +22,7 @@ test('download filename uses the rendered assignment title and safely removes pa
 test('missing rendered titles fail before downloading and still release generated files', async () => {
   for (const title of [undefined, '', 123]) {
     const f = fixture(), send = f.chrome.runtime.sendMessage;
-    f.chrome.runtime.sendMessage = async message => message.type === 'homework-render:build' ? { ok: true, title, files: [{ format: 'pdf', url: 'blob:file' }] } : send(message);
+    f.chrome.runtime.sendMessage = async message => message.type === 'homework-render:build' ? { ok: true, title, files: [{ format: 'docx', url: 'blob:file' }] } : send(message);
     await assert.rejects(f.env.generate({ key: 'invalid-title', courseName: '课程', options: {} }, new AbortController().signal), /资料标题缺失/);
     assert.equal(f.calls.some(value => value.filename), false);
     assert.equal(f.calls.at(-1).type, 'homework-render:release');
@@ -32,7 +32,7 @@ test('missing rendered titles fail before downloading and still release generate
 test('render progress requires the current offscreen sender and render identity', async () => {
   const f = fixture(), updates = [];
   const sender = { id: 'pro', url: 'chrome-extension://pro/resource-offscreen.html' };
-  const message = { type: 'homework-render:progress', key: 'b1', renderId: 'r1', progress: { stage: 'rendering', format: 'pdf', current: 0, total: 1 } };
+  const message = { type: 'homework-render:progress', key: 'b1', renderId: 'r1', progress: { stage: 'rendering' } };
   await f.service.progress(message, sender); assert.equal(updates.length, 0);
   const send = f.chrome.runtime.sendMessage;
   f.chrome.runtime.sendMessage = async value => {
@@ -46,7 +46,7 @@ test('render progress requires the current offscreen sender and render identity'
     }
     return send(value);
   };
-  await f.env.generate({ key: 'b1', renderId: 'r1', courseName: '课程', options: { format: 'pdf' } }, new AbortController().signal, async progress => updates.push(progress));
+  await f.env.generate({ key: 'b1', renderId: 'r1', courseName: '课程', options: {} }, new AbortController().signal, async progress => updates.push(progress));
   assert.deepEqual(updates.map(value => value.stage), ['rendering', 'downloading']);
   await f.service.progress(message, sender); assert.equal(updates.length, 2);
 });
@@ -101,7 +101,7 @@ function fixture(options = {}) {
   let env, created = 0;
   const calls = [], tabs = new Map(), data = new Map(), state = { phase: 'listed', items: [], tasks: [task] };
   const chrome = {
-    runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, async sendMessage(message) { calls.push(message); return { ok: true, title: '课程－第二章作业－复习资料', files: options.files || [{ format: 'pdf', url: 'blob:file' }] }; } },
+    runtime: { id: 'pro', getURL: name => 'chrome-extension://pro/' + name, async sendMessage(message) { calls.push(message); return { ok: true, title: '课程－第二章作业－复习资料', files: options.files || [{ format: 'docx', url: 'blob:file' }] }; } },
     storage: { local: { async get() { return {}; }, async set() {} } },
     tabs: { onCreated: { addListener() {} }, async create(data) { const tab = { ...data, id: ++created, status: 'complete' }; tabs.set(tab.id, tab); return tab; }, async get(id) { const tab = tabs.get(id); if (!tab) throw Error('closed'); return tab; }, async remove(id) { calls.push({ removed: id }); tabs.delete(id); } },
     scripting: { async executeScript(value) {
@@ -145,21 +145,21 @@ test('reader blocks manual-start tasks and propagates extraction failure', async
   await assert.rejects(fixture({ readResult: { ok: false, error: '题目身份重复' } }).env.read(task, {}, new AbortController().signal), /重复/);
 });
 test('generation waits for browser download completion and releases blob URLs', async () => {
-  const f = fixture(); const result = await f.env.generate({ key: 'render', options: { format: 'pdf' }, courseName: '课程' }, new AbortController().signal);
+  const f = fixture(); const result = await f.env.generate({ key: 'render', options: {}, courseName: '课程' }, new AbortController().signal);
   assert.equal(result[0].downloadId, 7);
-  assert.match(f.calls.find(call => call.filename).filename, /小雅课程\/课程\/作业导出\/.*\.pdf$/);
+  assert.match(f.calls.find(call => call.filename).filename, /小雅课程\/课程\/作业导出\/.*\.docx$/);
   assert.equal(f.calls.at(-1).type, 'homework-render:release');
-  await f.env.generate({ key: 'render', options: { format: 'pdf' }, courseName: '课程' }, new AbortController().signal);
+  await f.env.generate({ key: 'render', options: {}, courseName: '课程' }, new AbortController().signal);
   assert.equal(f.calls.filter(call => call.url === 'blob:file').length, 1, 'a successful download receipt must be reused after retry');
   const broken = fixture({ downloadState: 'interrupted' });
   await assert.rejects(broken.env.generate({ key: 'render', options: {}, courseName: '课程' }, new AbortController().signal), /下载失败/);
 });
 test('download failures, cancellation and uncertain receipts always release generated URLs', async () => {
-  const token = { key: 'render', courseName: '课程', options: { format: 'pdf' } };
+  const token = { key: 'render', courseName: '课程', options: {} };
   const broken = fixture({ dbError: true });
   await assert.rejects(broken.env.generate(token, new AbortController().signal), /存储/);
   assert.equal(broken.calls.at(-1).type, 'homework-render:release');
-  const uncertain = fixture(); uncertain.data.set('render:downloads', { pdf: { dispatching: true } });
+  const uncertain = fixture(); uncertain.data.set('render:downloads', { docx: { dispatching: true } });
   await assert.rejects(uncertain.env.generate(token, new AbortController().signal), /结果不明/);
   assert.equal(uncertain.calls.some(call => call.filename), false);
   const switched = fixture();
@@ -171,17 +171,15 @@ test('download failures, cancellation and uncertain receipts always release gene
   await assert.rejects(canceled.env.generate(token, controller.signal), /停止下载/);
   assert.equal(canceledId, 9); assert.equal(canceled.calls.at(-1).type, 'homework-render:release');
 });
-test('dual-format retry downloads only the failed file and reuses completed receipt', async () => {
-  const f = fixture({ files: [{ format: 'pdf', url: 'blob:pdf' }, { format: 'docx', url: 'blob:docx' }] });
+test('retry after an interrupted download saves the Word file again and then reuses the completed receipt', async () => {
+  const f = fixture({ files: [{ format: 'docx', url: 'blob:docx' }] });
   let nextId = 0;
   f.chrome.downloads.download = async data => { f.calls.push(data); return ++nextId; };
-  f.chrome.downloads.search = async ({ id }) => [{ id, state: id === 2 ? 'interrupted' : 'complete', exists: true }];
-  const token = { key: 'render', courseName: '课程', options: { format: 'both' } };
+  f.chrome.downloads.search = async ({ id }) => [{ id, state: id === 1 ? 'interrupted' : 'complete', exists: true }];
+  const token = { key: 'render', courseName: '课程', options: {} };
   await assert.rejects(f.env.generate(token, new AbortController().signal), /下载失败/);
   await f.env.generate(token, new AbortController().signal);
-  assert.equal(f.calls.filter(call => call.url === 'blob:pdf').length, 1);
   assert.equal(f.calls.filter(call => call.url === 'blob:docx').length, 2);
-  f.chrome.downloads.search = async ({ id }) => [{ id, state: id === 1 ? 'interrupted' : 'complete' }];
   await f.env.generate(token, new AbortController().signal);
-  assert.equal(f.calls.filter(call => call.url === 'blob:pdf').length, 2);
+  assert.equal(f.calls.filter(call => call.url === 'blob:docx').length, 2);
 });

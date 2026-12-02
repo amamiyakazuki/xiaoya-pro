@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  const defaults = { answer: true, analysis: true, mine: false, layout: 'end', format: 'pdf' };
+  const defaults = { answer: true, analysis: true, mine: false, layout: 'end' };
   const own = (node, selector) => [...node.querySelectorAll(selector)].filter(el => el.closest('.question') === node);
   const text = node => (node?.textContent || '').replace(/\u00a0/g, ' ').trim();
   const fail = reason => { throw Error(reason); };
