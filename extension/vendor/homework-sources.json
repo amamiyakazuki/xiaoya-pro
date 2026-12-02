@@ -1,0 +1,4 @@
+{
+  "docx": { "version": "9.16.2", "source": "https://github.com/dolanmiu/docx", "license": "MIT", "file": "docx.min.js", "build": "npm run vendor:homework" },
+  "html2canvas": { "version": "1.4.1", "source": "https://github.com/niklasvh/html2canvas", "license": "MIT", "file": "html2canvas.min.js" }
+}

@@ -98,6 +98,40 @@ test('video queue requires an available named resource and keeps large node IDs 
   assert.equal(data.mediaProblem({ ...task, end: T0, allowLateSubmission: true }, T0), '');
 });
 
+test('loadCourse reads only the selected course without fetching course lists or other courses', async () => {
+  const f = harness();
+  await f.store.refresh(); const previous = structuredClone(f.storage.values.xiaoyaTaskCache);
+  f.state.calls.length = 0;
+  const result = await f.store.loadCourse('200');
+  assert.equal(result.status, 'ok'); assert.equal(result.account, 'u1');
+  assert.ok(result.tasks.length); assert.ok(result.tasks.every(task => task.courseId === '200'));
+  assert.equal(f.state.calls.length, 3);
+  assert.ok(f.state.calls.every(call => call.path.endsWith('oauth2/info') || call.path.includes('group_id=200')));
+  assert.deepEqual(f.storage.values.xiaoyaTaskCache, previous);
+  await assert.rejects(f.store.loadCourse('bad'), /课程/);
+});
+
+test('loadCourse handles unavailable login, failed sources and changed accounts within its course scope', async () => {
+  for (const [token, status] of [[undefined, 'site-closed'], [null, 'login-required']]) {
+    const f = harness(); f.state.token = token;
+    assert.equal((await f.store.loadCourse('200')).status, status); assert.equal(f.state.calls.length, 0);
+  }
+  for (const [reply, status] of [[http(401), 'login-required'], [http(500), 'error'], [ok({ info: {} }), 'error']]) {
+    const f = harness({ routes: { 'oauth2/info': reply } });
+    assert.equal((await f.store.loadCourse('200')).status, status);
+  }
+  for (const [endpoint, stage] of [['queryTaskNotices', 'tasks'], ['queryCourseResources', 'names']]) {
+    const f = harness({ routes: { [endpoint]: http(500) } });
+    const result = await f.store.loadCourse('200');
+    assert.equal(result.failures[0].stage, stage); assert.equal(result.failures[0].courseId, '200');
+    assert.ok(f.state.calls.every(call => call.path.endsWith('oauth2/info') || call.path.includes('group_id=200')));
+  }
+  const f = harness({ routes: { queryTaskNotices: () => { f.state.token = 'changed'; return ok({ student_tasks: [] }); } } });
+  assert.equal((await f.store.loadCourse('200')).status, 'login-required');
+  const known = harness(); await known.store.rememberCourses([{ id: '200', name: '学生选择的课程' }]);
+  assert.equal((await known.store.loadCourse('200')).tasks[0].courseName, '学生选择的课程');
+});
+
 test('refresh reads every course from notices, joins names, and also returns finished tasks', async () => {
   const f = harness({ routes: {
     queryTaskNotices: ok({ student_tasks: [

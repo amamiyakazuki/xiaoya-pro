@@ -323,7 +323,8 @@ $('fold').addEventListener('click', () => {
 $('searchBtn').addEventListener('click', () => setSearch($('searchBox').hidden));
 $('search').addEventListener('keydown', event => { if (event.key === 'Escape') { setSearch(false); $('searchBtn').focus(); } });
 $('search').addEventListener('input', event => { state.query = event.target.value; renderCounts(); renderList(false); });
-$('refresh').addEventListener('click', () => update(true));
+// 课程工具打开时，刷新按钮由 panel-tools.js 改为重新扫描当前课程。
+$('refresh').addEventListener('click', () => { if (!globalThis.XiaoyaTools?.current()) update(true); });
 $('gear').addEventListener('click', () => { $('sheet').classList.add('on'); $('closeSheet').focus(); });
 $('closeSheet').addEventListener('click', closeSheet);
 document.addEventListener('keydown', event => {

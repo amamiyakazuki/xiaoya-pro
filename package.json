@@ -5,9 +5,14 @@
   "scripts": {
     "test": "node --experimental-vm-modules --test tests/*.test.cjs",
     "test:coverage": "node --experimental-vm-modules --test --experimental-test-coverage --test-coverage-include=**/extension/*.js --test-coverage-exclude=**/vendor/** tests/*.test.cjs",
-    "preview:test": "node tests/preview-server.cjs"
+    "preview:test": "node tests/preview-server.cjs",
+    "vendor:homework": "node scripts/vendor-homework.cjs"
   },
   "devDependencies": {
+    "docx": "9.16.2",
+    "esbuild": "0.27.0",
+    "fake-indexeddb": "6.2.4",
+    "html2canvas": "1.4.1",
     "linkedom": "0.18.12"
   }
 }

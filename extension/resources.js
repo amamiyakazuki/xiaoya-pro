@@ -108,7 +108,14 @@
     if ((['ppt', 'word'].includes(type) && !zip && !office) || (type === 'pdf' && !pdf) || (type === 'video' && !video)) throw new Error('文件内容与资源类型不符，未保存。');
     return true;
   }
-  const api = { kind, buildResources, sortResources, filtered, select, safeSegment, filename, checkUrl, validateFile };
+  // 标签页停在某门课程的课程内容页时返回课程 ID，否则返回 null。
+  function courseOf(tab) {
+    try {
+      const url = new URL(tab?.url || '');
+      return url.origin === 'https://whut.ai-augmented.com' && url.pathname.match(/^\/app\/jx-web\/mycourse\/(\d+)\/resource(?:\/|$)/)?.[1] || null;
+    } catch { return null; }
+  }
+  const api = { kind, buildResources, sortResources, filtered, select, safeSegment, filename, checkUrl, validateFile, courseOf };
   if (typeof module !== 'undefined') module.exports = api;
   globalThis.XiaoyaResources = api;
 })();

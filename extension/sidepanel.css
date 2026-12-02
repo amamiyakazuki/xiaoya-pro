@@ -33,30 +33,24 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .icon { width: 29px; height: 29px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); flex: none; transition: background .18s, color .18s; }
 .icon:hover, .icon[aria-expanded="true"] { background: var(--faint); color: var(--ink); }
-.resource-entry { flex: none; margin: 2px 12px 5px; }
-.resource-entry button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 1px solid rgba(90,125,190,.16); border-radius: 9px; background: rgba(255,255,255,.65); color: var(--accent); text-align: left; }
-.resource-entry button:hover { background: #eef4ff; }
-.resource-entry button:disabled { opacity: .5; cursor: default; }
-.resource-entry svg { width: 16px; height: 16px; flex: none; }
-.resource-entry small { color: var(--muted); font-size: 10px; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#resourceEntryLabel { flex: none; width: 6em; }
-#resourceEntryChevron { flex: none; width: 8px; }
-#resourceEntryLabel, #resourceEntryHint, #resourceEntryIcon { animation: resourceEntryBack .2s var(--ease-out); }
-.resource-mode #resourceEntryLabel, .resource-mode #resourceEntryHint, .resource-mode #resourceEntryIcon { animation-name: resourceEntryIn; }
-@keyframes resourceEntryIn { from { opacity: .25; } to { opacity: 1; } }
-@keyframes resourceEntryBack { from { opacity: .25; } to { opacity: 1; } }
-.resource-entry p { font-size: 11px; margin: 5px 2px; color: var(--urgent); overflow-wrap: anywhere; }
+/* 课程工具：顶栏一个入口，进入后标题下方切换资源／作业，截止摘要与切换高度一致，切换不跳动。 */
+.tool-switch { display: none; width: max-content; margin-top: 1px; padding: 1px; gap: 1px; border-radius: 6px; background: var(--faint); }
+.tool-switch button { padding: 0 8px; border-radius: 5px; font-size: 11px; line-height: 16px; color: var(--muted); transition: background .18s, color .18s; }
+.tool-switch button:hover { color: var(--ink); }
+.tool-switch button[aria-selected="true"] { background: #fff; color: var(--accent); box-shadow: 0 1px 2px rgba(30,50,100,.12); }
+.resource-mode #briefWrap, .homework-mode #briefWrap { display: none; }
+.resource-mode .tool-switch, .homework-mode .tool-switch { display: flex; animation: toolSwitchIn .2s var(--ease-out); }
+@keyframes toolSwitchIn { from { opacity: .25; } to { opacity: 1; } }
 .resource-mode > .controls, .resource-mode > #listbar, .resource-mode > #scroller, .resource-mode > #dock,
 .resource-mode #weekwrap { display: none; }
-.resource-mode #briefWrap, .resource-mode #searchBtn, .resource-mode #refresh { visibility: hidden; }
-#resourceControls, #resourceScroller, .panel > .controls, .panel > #scroller { animation: rise .22s var(--ease-out); }
-.resource-mode #resourceDock { animation: resourceDockIn .25s var(--ease-out); }
+.resource-mode #searchBtn, .homework-mode #searchBtn { visibility: hidden; }
+#resourceStatus { margin: 8px 3px; color: var(--urgent); font-size: 12px; overflow-wrap: anywhere; }
+#resourceControls, #resourceScroller, #homeworkControls, #homeworkScroller, .panel > .controls, .panel > #scroller { animation: rise .22s var(--ease-out); }
+.resource-mode #resourceDock, .homework-mode #homeworkDock { animation: resourceDockIn .25s var(--ease-out); }
 @keyframes resourceDockIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 .resource-controls { flex: none; padding: 5px 16px 0; }
 .resource-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .resource-heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.resource-heading button { flex: none; color: var(--accent); font-size: 12px; padding: 4px 7px; border-radius: 7px; background: var(--faint); }
-.resource-heading button:disabled { color: var(--muted); cursor: default; }
 .listbar.resource-listbar { padding: 5px 0 0 13px; }
 .resource-reason, .resource-destination { margin: 0 3px; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .resource-group-head { display: flex; align-items: center; }
@@ -92,7 +86,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .resource-check:indeterminate::after { width: 8px; height: 0; border-width: 0 0 2px; transform: none; }
 .resource-row:has(input:checked) { background: rgba(47,111,228,.07); }
 .icon svg { width: 16px; height: 16px; transition: transform .2s; }
-.spin svg { animation: spin .8s linear infinite; }
+.spin svg, .tool-scanning svg { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* 今日概况作为顶栏副标题，点击展开未来 7 天。 */

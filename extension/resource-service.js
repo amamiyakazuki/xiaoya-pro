@@ -6,7 +6,7 @@
     async function ensureOffscreen() {
       if (!pdfDocument) pdfDocument = (async () => {
         const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('resource-offscreen.html')] });
-        if (!contexts.length) await chrome.offscreen.createDocument({ url: 'resource-offscreen.html', reasons: ['BLOBS'], justification: '在本机将课程预览图片按页序合成 PDF，并提供下载所需的 Blob 地址。' });
+        if (!contexts.length) await chrome.offscreen.createDocument({ url: 'resource-offscreen.html', reasons: ['BLOBS'], justification: '在本机生成课程资料 PDF 和作业 Word，并管理临时下载文件。' });
       })().finally(() => { pdfDocument = null; });
       await pdfDocument;
     }

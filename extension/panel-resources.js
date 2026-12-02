@@ -2,9 +2,6 @@
   'use strict';
   const get = id => document.getElementById(id);
   const panel = document.querySelector('.panel');
-  const entry = get('resourceDownload');
-  const entryIcon = get('resourceEntryIcon');
-  const folderIcon = entryIcon.innerHTML;
   const R = globalThis.XiaoyaResources;
   const types = [['all', '全部'], ['ppt', 'PPT'], ['video', '视频'], ['word', 'Word'], ['pdf', 'PDF'], ['other', '其他']];
   const labels = { waiting: '等待下载', resolving: '正在获取文件…', dispatching: '正在提交下载…', downloading: '正在下载', complete: '已下载', failed: '下载失败', cancelled: '已停止' };
@@ -82,11 +79,6 @@
     panel.classList.toggle('resource-mode', opened);
     for (const id of ['resourceControls', 'resourceScroller', 'resourceDock']) get(id).hidden = !opened;
     get('resourceDock').classList.toggle('on', opened);
-    entry.setAttribute('aria-expanded', String(opened));
-    get('resourceEntryLabel').textContent = opened ? '返回任务列表' : '课程资源';
-    get('resourceEntryHint').textContent = opened ? '查看作业与学习任务' : '查看课件、文档和视频';
-    entryIcon.innerHTML = opened ? '<path d="m8 3-5 5 5 5M3 8h10"/>' : folderIcon;
-    get('resourceEntryChevron').style.visibility = opened ? 'hidden' : '';
     get('resourceStatus').hidden = true;
     if (opened) { layoutDock(); movePill(); }
     syncPolling();
@@ -227,7 +219,7 @@
     const sameSelection = state.items.length === selected.size && state.items.every(item => selected.has(item.id));
     const pendingSelection = !busy() && selected.size > 0 && !sameSelection;
     setText(get('resourceCourse'), state.courseName || '当前课程');
-    const reason = state.phase === 'ready' ? '' : pendingSelection ? '已选择文件，点击“下载所选”开始下载。' : state.reason || '打开一门课程，即可扫描课件、文档和视频。';
+    const reason = state.phase === 'ready' ? '' : pendingSelection ? '已选择文件，点击“下载所选”开始下载。' : state.reason || '在小雅打开课程内容页，会自动列出课件、文档和视频。';
     setText(get('resourceReason'), reason);
     get('resourceReason').hidden = !reason;
     setText(get('resourceCount'), `共 ${files.length} 项`);
@@ -243,7 +235,7 @@
       if (files.length) syncChildren(list, [...group(files, 0, [], new Map()).children]);
       else {
         const empty = element('div', 'empty');
-        empty.append(element('strong', '', state.phase === 'empty' ? '从一门课程开始' : '没有对应的文件'), element('span', '', state.phase === 'empty' ? '打开课程后，点击“扫描当前课程”。' : '可以切换文件类型，或重新扫描当前课程。'));
+        empty.append(element('strong', '', state.phase === 'empty' ? '从一门课程开始' : '没有对应的文件'), element('span', '', state.phase === 'empty' ? '在小雅打开课程内容页，会自动列出文件。' : '可以切换文件类型，或点顶部刷新重新扫描。'));
         syncChildren(list, [empty]);
       }
       list.classList.add('animate');
@@ -292,7 +284,6 @@
       detail = `${size(received)}${total ? ` / ${size(total)}${unknown ? '（已知大小）' : ` · ${percent({ receivedBytes: received, totalBytes: total })}`}` : ''}`;
     }
     setText(summaryDetail, detail); summaryDetail.title = detail;
-    get('resourceScan').disabled = busy() || loading; get('resourceScan').textContent = state.phase === 'scanning' ? '正在扫描…' : '扫描当前课程';
     get('resourceStart').disabled = busy() || !selected.size;
     const allSaved = selected.size > 0 && [...selected].every(id => items.get(id)?.status === 'complete');
     setText(get('resourceStart'), allSaved ? '重新下载所选' : '下载所选');
@@ -303,22 +294,32 @@
     get('resourceRetry').hidden = busy() || !failed;
     if (opened) layoutDock();
     syncPolling();
+    globalThis.XiaoyaTools?.sync();
   }
-  entry.addEventListener('click', async () => {
-    if (opened) { setOpen(false); return; }
+  function rescan() {
+    if (busy()) return commands;
+    loading = true; render();
+    commands = commands.then(scan).catch(cause => error(cause.message)).finally(() => { loading = false; render(); });
+    return commands;
+  }
+  // 跟随当前标签页的课程：未扫描或换了课程才扫描；有未完成的下载时保留现有清单。
+  async function autoScan() {
+    if (!opened || busy() || loading) return;
+    const courseId = R.courseOf((await chrome.tabs.query({ active: true, currentWindow: true }))[0]);
+    if (!courseId || !opened || busy() || loading) return;
+    if (state.phase !== 'empty' && (state.courseId === courseId || state.items.some(item => item.status !== 'complete'))) return;
+    await rescan();
+  }
+  async function open() {
+    if (opened) return;
     setOpen(true); render();
     if (loading) return;
     loading = true; render();
-    try {
-      await request('resource-get');
-      if (state.phase === 'empty') await scan();
-    } catch (cause) { error(cause.message); }
+    try { await request('resource-get'); } catch (cause) { error(cause.message); }
     finally { loading = false; render(); }
-  });
-  get('resourceScan').addEventListener('click', () => {
-    get('resourceScan').disabled = true;
-    commands = commands.then(scan).catch(cause => error(cause.message)).finally(render);
-  });
+    await autoScan();
+  }
+  globalThis.XiaoyaResourcePanel = { open, close: () => setOpen(false), isOpen: () => opened, rescan, autoScan, scanning: () => loading || state.phase === 'scanning' };
   get('resourceStart').addEventListener('click', () => void send('resource-start', { ids: [...selected] }));
   get('resourceStop').addEventListener('click', () => void send('resource-stop'));
   get('resourceResume').addEventListener('click', () => void send('resource-resume'));
